@@ -141,3 +141,4 @@ export async function resolveNetworkContact(
 
   return ok({ found: true, contact: previewOf(candidate, languageCode) });
 }
+// probe: code change without documentation — must be refused by doc-gate
