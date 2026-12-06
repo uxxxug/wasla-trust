@@ -1,0 +1,43 @@
+/**
+ * الإقلاعُ والمصادقة (TR-2، `docs/SECURITY.md` S-1): لا خادمَ بلا إعلانِ وضعِ التطويرِ صراحةً،
+ * والرأسُ التطويريُّ لا يقبلُ إلّا UUID.
+ */
+import { describe, expect, it } from "vitest";
+import type { IncomingMessage } from "node:http";
+import { bootFromEnv } from "../src/http/boot.js";
+import { DevAuthRefused, devModeEnabled, unsafeDevHeaderAuthenticator } from "../src/http/auth.js";
+
+const req = (headers: Record<string, string>) => ({ headers }) as unknown as IncomingMessage;
+
+describe("boot", () => {
+  it.each([{}, { TRUST_DEV_AUTH: "" }, { TRUST_DEV_AUTH: "0" }, { TRUST_DEV_AUTH: "true" }, { TRUST_DEV_AUTH: "yes" }])(
+    "refuses to start without TRUST_DEV_AUTH=1 (%o)",
+    (env) => {
+      expect(() => bootFromEnv(env)).toThrow(DevAuthRefused);
+      expect(devModeEnabled(env)).toBe(false);
+    },
+  );
+
+  it("starts in dev mode and says loudly that it is unsafe", () => {
+    const { server, banner } = bootFromEnv({ TRUST_DEV_AUTH: "1" });
+    expect(server.listening).toBe(false);
+    expect(banner).toMatch(/DEV MODE/);
+    expect(banner).toMatch(/UNSAFE/);
+    expect(banner).toMatch(/qr off/);
+  });
+});
+
+describe("dev header authenticator", () => {
+  const auth = unsafeDevHeaderAuthenticator();
+  it("accepts a UUID and normalises its case", () => {
+    expect(auth(req({ "x-identity-id": "00000000-0000-4000-8000-00000000000A" }))).toBe(
+      "00000000-0000-4000-8000-00000000000a",
+    );
+  });
+  it.each(["", "alice", "00000000-0000-4000-8000-00000000000", "' or 1=1 --"])("rejects %j", (value) => {
+    expect(auth(req({ "x-identity-id": value }))).toBeNull();
+  });
+  it("rejects a missing header", () => {
+    expect(auth(req({}))).toBeNull();
+  });
+});

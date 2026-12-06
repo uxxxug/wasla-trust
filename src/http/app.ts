@@ -1,8 +1,9 @@
 /**
  * الغرض: واجهةُ الثقةِ عبرَ HTTP — خمسةُ مساراتٍ لا غير، كلُّها تمرُّ بالطبقةِ نفسِها
  *   (`readNetworkPerson` و`readNetworkOverview` و`readNetworkCircle` و`runNetworkCommand`).
- * الحالة: منفَّذ — النسخةُ المستقلّة الأولى. المصادقةُ المؤقّتةُ رأسٌ `x-identity-id`،
- *   وتُستبدَلُ بـجلسةِ CORE قبلَ أيِّ نشر.
+ * الحالة: منفَّذ. المصادقةُ منفذٌ يُحقَنُ (`src/http/auth.ts`)؛ التنفيذُ الوحيدُ اليومَ تطويريٌّ
+ *   (`TRUST_DEV_AUTH=1`)، وتحقّقُ جلسةِ Core هو TR-6. ومسارُ التسجيلِ التطويريِّ
+ *   `POST /v1/dev/enrollments` لا يُركَّبُ إلّا إن حُقِنَ `devEnrollment`.
  * ينتمي إلى: http
  *
  * ## الحدود
@@ -24,12 +25,16 @@ import {
   type TrustNetworkPublicErrorCode,
 } from "../trust/contracts.js";
 import { parseResolveBody } from "../trust/resolve.js";
-
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+import { parseEnrollmentBody, type DevEnrollment } from "../trust/enrollment.js";
+import type { Authenticator } from "./auth.js";
 const BODY_LIMIT = 8 * 1024;
 
 export interface TrustAppOptions {
   readonly deps: TrustNetworkDeps;
+  /** مَن السائل؟ إلزاميٌّ: لا قيمةَ افتراضيّةَ تصدّقُ رأساً بلا قرارٍ صريح. */
+  readonly authenticate: Authenticator;
+  /** للتطويرِ وحدَه؛ غيابُه يجعلُ `POST /v1/dev/enrollments` يعودُ `404` كأيِّ مسارٍ مجهول. */
+  readonly devEnrollment?: DevEnrollment;
   readonly languageOf?: (request: IncomingMessage) => string;
 }
 
@@ -76,13 +81,27 @@ export function createTrustHandler(options: TrustAppOptions): Handler {
   return async (request, response) => {
     const url = new URL(request.url ?? "/", "http://trust.local");
     const path = url.pathname;
-    const viewer = request.headers["x-identity-id"];
 
     if (path === "/health") {
       send(response, 200, { ok: true });
       return;
     }
-    if (typeof viewer !== "string" || !UUID.test(viewer)) {
+    if (path === "/v1/dev/enrollments" && request.method === "POST" && options.devEnrollment) {
+      const input = parseEnrollmentBody(await body(request));
+      if (input === null) {
+        send(response, 400, { code: "invalid_request" });
+        return;
+      }
+      const enrolled = await options.devEnrollment.enroll(input);
+      if (!enrolled.ok) {
+        send(response, 503, { code: "NETWORK_STORE_NOT_AVAILABLE" });
+        return;
+      }
+      send(response, 201, enrolled.value);
+      return;
+    }
+    const viewer = options.authenticate(request);
+    if (viewer === null) {
       send(response, 401, { code: "unauthenticated" });
       return;
     }

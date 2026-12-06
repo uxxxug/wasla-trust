@@ -3,7 +3,7 @@
  *   والتزكياتُ الاختياريّةُ بموافقتينِ (`WR-64` · ADR 0326، المرحلة 1A، PR 3).
  * الحالة: منفّذ فعلياً — `WR-64`.
  * ينتمي إلى: application/network
- * يُستخدم من: `apps/gateway/src/routes/trust-network.ts`.
+ * يُستخدم من: `src/http/app.ts`.
  *
  * ## الحدُّ بينَ الطبقات
  *
@@ -309,18 +309,14 @@ export function relationshipPolicy(level: RelationshipLevel | "NONE"): {
   return { writable: true, visibility: "card" };
 }
 
+/**
+ * طبقتا بطاقةِ الثقة. لا دورَ ولا مدينةَ ولا تقييمَ ولا مركبة: Trust منتجٌ محايدٌ لا يعرفُ
+ * مفرداتِ Move (H-3، `docs/MVP.md` U-2). والتوثيقُ حقيقةٌ يملكُها Core ويُعرَضُ كما هو.
+ */
 export interface TrustLayersView {
-  readonly official_verification: {
+  readonly identity: {
+    /** هل وثّقَ Core هويّةَ هذا الشخص؟ ليسَ حكماً من Trust ولا من المزكّين. */
     readonly verified: boolean;
-    readonly city: string | null;
-    readonly vehicle_summary: string | null;
-  };
-  readonly track_record: {
-    readonly role_scope: "driver" | "rider";
-    readonly completed_count_with_viewer: number;
-    readonly rating_average: number | null;
-    readonly rating_count: number;
-    readonly dimensions: null;
   };
   readonly endorsement: {
     readonly opt_in_endorsed_by_viewer: boolean;
@@ -341,7 +337,6 @@ export type NetworkPersonView =
       readonly self: false;
       readonly wasla_code: string;
       readonly first_name: string | null;
-      readonly role_badge: "rider" | "driver";
       readonly relationship: {
         readonly level: RelationshipLevel | "NONE";
         readonly writable: boolean;
@@ -358,13 +353,11 @@ function num(value: unknown): number | null {
 }
 
 /** يبني البطاقةَ من صفِّ القاعدة. أيُّ شكلٍ غيرِ متوقَّعٍ يُغلَقُ إلى `{found:false}`. */
-export function presentPerson(row: unknown, languageCode: string): NetworkPersonView {
+export function presentPerson(row: unknown): NetworkPersonView {
   const r = record(row);
   if (r === null || r.found !== true) return NETWORK_NOT_FOUND;
   if (r.self === true) return { found: true, self: true };
-  if ((r.role !== "rider" && r.role !== "driver") || typeof r.wasla_code !== "string")
-    return NETWORK_NOT_FOUND;
-  const role: "rider" | "driver" = r.role;
+  if (typeof r.wasla_code !== "string") return NETWORK_NOT_FOUND;
   const level = levelOf(r.level);
   const policy = relationshipPolicy(level);
   const base = {
@@ -372,35 +365,20 @@ export function presentPerson(row: unknown, languageCode: string): NetworkPerson
     self: false as const,
     wasla_code: r.wasla_code,
     first_name: typeof r.first_name === "string" ? r.first_name : null,
-    role_badge: role,
   };
   if (policy.visibility === "none") {
     return { ...base, relationship: { level, ...policy, can_endorse: false }, trust: null };
   }
-  const official = record(r.official_verification) ?? {};
-  const track = record(r.track_record) ?? {};
+  const identity = record(r.identity) ?? {};
   const endorsement = record(r.endorsement) ?? {};
   const endorsers = Array.isArray(endorsement.endorsed_by_circle_members)
     ? endorsement.endorsed_by_circle_members
     : [];
-  const city = languageCode === "en" ? r.city_name_en : r.city_name_ar;
   return {
     ...base,
     relationship: { level, ...policy, can_endorse: policy.writable && r.can_endorse === true },
     trust: {
-      official_verification: {
-        verified: official.verified === true,
-        city: typeof city === "string" ? city : null,
-        vehicle_summary:
-          typeof official.vehicle_summary === "string" ? official.vehicle_summary : null,
-      },
-      track_record: {
-        role_scope: role,
-        completed_count_with_viewer: num(track.completed_count_with_viewer) ?? 0,
-        rating_average: num(track.rating_average),
-        rating_count: num(track.rating_count) ?? 0,
-        dimensions: null,
-      },
+      identity: { verified: identity.verified === true },
       endorsement: {
         opt_in_endorsed_by_viewer: endorsement.opt_in_endorsed_by_viewer === true,
         endorsed_by_circle_members: endorsers.flatMap((e) => {
@@ -451,7 +429,7 @@ export async function readNetworkPerson(
     const current = num(record(row.value)?.qr_token_version);
     if (current !== qrVersion) return ok(NETWORK_NOT_FOUND);
   }
-  return ok(presentPerson(row.value, viewer.languageCode));
+  return ok(presentPerson(row.value));
 }
 
 export async function readNetworkOverview(

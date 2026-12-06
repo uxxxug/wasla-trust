@@ -72,8 +72,8 @@ D-5 في Core يسألُ عن **تنظيمِ المستودعات** فقط: (أ)
 
 | المنفذ | ما يجيبُ عنه | التنفيذُ اليوم | العقدُ المطلوبُ من Core |
 | --- | --- | --- | --- |
-| `Authenticator` | من هذا الطالب؟ (`identity_id`) | رأسُ `x-identity-id` (تطويرٌ فقط) | تحقّقٌ من جلسةِ Core. المرشَّحُ القائمُ `GET /v1/sessions/current` في Core (`src/modules/identity-access/http.ts`) يتحقّقُ من رمزِ الحاملِ ويُعيدُ الـprincipal، لكنّ ندائَه من Trust **مسارٌ متزامنٌ جديدٌ بينَ نظامَين** خارجَ القائمةِ المغلقةِ في ADR 0008؛ يحتاجُ قراراً في Core قبلَ الوصل |
-| `PersonProjection` | من يحملُ هذا `wasla_code`، وهل هويّتُه موثّقة، وما إصدارُ QR الحاليّ؟ | تسجيلٌ تطويريٌّ محلّيّ (TR-2) | حدثُ إسنادِ المعرّفِ العامّ — **مقترَح** في `docs/EVENTS.md` |
+| `Authenticator` | من هذا الطالب؟ (`identity_id`) | `src/http/auth.ts` منذ TR-2: منفذٌ إلزاميٌّ في `createTrustServer`، وتنفيذُه الوحيدُ رأسُ `x-identity-id` لا يُركَّبُ إلّا بـ`TRUST_DEV_AUTH=1` (`src/http/boot.ts`) | تحقّقٌ من جلسةِ Core. المرشَّحُ القائمُ `GET /v1/sessions/current` في Core (`src/modules/identity-access/http.ts`) يتحقّقُ من رمزِ الحاملِ ويُعيدُ الـprincipal، لكنّ ندائَه من Trust **مسارٌ متزامنٌ جديدٌ بينَ نظامَين** خارجَ القائمةِ المغلقةِ في ADR 0008؛ يحتاجُ قراراً في Core قبلَ الوصل |
+| `PersonProjection` | من يحملُ هذا `wasla_code`، وهل هويّتُه موثّقة، وما إصدارُ QR الحاليّ؟ | `DevEnrollment` (`src/trust/enrollment.ts`) عبرَ `POST /v1/dev/enrollments` في وضعِ التطويرِ وحدَه (TR-2)؛ الشخصُ محايد: معرّف، رمز، اسمُ عرض، `identity_verified` | حدثُ إسنادِ المعرّفِ العامّ — **مقترَح** في `docs/EVENTS.md` |
 
 ## ٦. قرارٌ مفتوحٌ يخصُّ Trust ولا يُحسَمُ هنا
 

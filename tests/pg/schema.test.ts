@@ -1,6 +1,7 @@
 /**
  * الغرض: إثباتُ أنّ مخطّطَ Trust (`migrations/`) يُطبَّقُ على PostgreSQL حقيقيٍّ وأنّ قيودَه تعمل.
- * الحالة: منفَّذ — أوّلُ اختبارٍ على قاعدةٍ حقيقيّةٍ في هذا المستودع. لا يختبرُ المخزنَ `pg.ts`:
+ * الحالة: منفَّذ — أوّلُ اختبارٍ على قاعدةٍ حقيقيّةٍ في هذا المستودع؛ ومنذ TR-2 يُثبتُ أنّ `0002` أزالَ
+ *   مفرداتِ Move من `trust_person`. لا يختبرُ المخزنَ `pg.ts`:
  *   ذلكَ ينتظرُ دُفعةَ المخزنِ (ROADMAP · TR-3).
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -59,20 +60,44 @@ describe.skipIf(!DATABASE_URL)("trust schema on PostgreSQL", () => {
     const migrate = await loadMigrate();
     await migrate(db.client);
     const { rows } = await db.client.query("select version, checksum from trust_schema_migrations order by 1");
-    expect(rows.length).toBeGreaterThanOrEqual(1);
-    expect(rows[0].version).toBe("0001");
+    expect(rows.map((r) => r.version)).toEqual(["0001", "0002"]);
     expect(rows[0].checksum).toMatch(/^[0-9a-f]{64}$/);
+  });
+
+  it("keeps a neutral person: no Move vocabulary, identity verification from Core", async () => {
+    const { rows } = await db.client.query(
+      "select column_name, data_type, is_nullable, column_default from information_schema.columns where table_schema = $1 and table_name = 'trust_person' order by ordinal_position",
+      [db.schema],
+    );
+    const names = rows.map((r) => r.column_name as string);
+    expect(names).toEqual([
+      "identity_id",
+      "wasla_code",
+      "full_name",
+      "qr_token_version",
+      "erased_at",
+      "is_blocked",
+      "is_staff",
+      "created_at",
+      "updated_at",
+      "identity_verified",
+    ]);
+    for (const banned of ["role", "driver_verified", "vehicle_type", "rating_average", "rating_count", "city_id", "city_name_ar", "city_name_en"]) {
+      expect(names).not.toContain(banned);
+    }
+    const verified = rows.find((r) => r.column_name === "identity_verified");
+    expect(verified).toMatchObject({ data_type: "boolean", is_nullable: "NO", column_default: "false" });
   });
 
   it("refuses a non-canonical wasla code and accepts a canonical one", async () => {
     await db.client.query("begin");
     const bad = await fails(
-      "insert into trust_person (identity_id, wasla_code, role, city_id, city_name_ar, city_name_en) values ($1, 'WSL-ABCD', 'rider', 'x', 'x', 'x')",
+      "insert into trust_person (identity_id, wasla_code) values ($1, 'WSL-ABCD')",
       [A],
     );
     expect(bad?.code).toBe("23514");
     await db.client.query(
-      "insert into trust_person (identity_id, wasla_code, role, city_id, city_name_ar, city_name_en) values ($1, 'WSL-0000-0000-0', 'rider', 'x', 'x', 'x'), ($2, 'WSL-0000-0001-1', 'rider', 'x', 'x', 'x')",
+      "insert into trust_person (identity_id, wasla_code) values ($1, 'WSL-0000-0000-0'), ($2, 'WSL-0000-0001-1')",
       [A, B],
     );
     const self = await fails(
@@ -96,7 +121,7 @@ describe.skipIf(!DATABASE_URL)("trust schema on PostgreSQL", () => {
   it("enforces the invitation shape on circle_members", async () => {
     await db.client.query("begin");
     await db.client.query(
-      "insert into trust_person (identity_id, wasla_code, role, city_id, city_name_ar, city_name_en) values ($1, 'WSL-0000-0000-0', 'rider', 'x', 'x', 'x'), ($2, 'WSL-0000-0001-1', 'rider', 'x', 'x', 'x')",
+      "insert into trust_person (identity_id, wasla_code) values ($1, 'WSL-0000-0000-0'), ($2, 'WSL-0000-0001-1')",
       [A, B],
     );
     const { rows } = await db.client.query("insert into circles (owner_identity_id, name) values ($1, 'أسرة') returning id", [A]);

@@ -19,7 +19,9 @@
  * مجهولٌ أو محجوبٌ أو ممحوٌّ أو طاقمٌ أو شخصٌ حظرَ السائلَ.
  */
 
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
+import { WASLA_CODE_RANDOM_BYTES, waslaCodeFromBytes } from "../../domain/wasla-code.js";
+import type { DevEnrollment } from "../enrollment.js";
 import type { Result } from "../../domain/result.js";
 import { err, ok } from "../../domain/result.js";
 import type {
@@ -34,28 +36,22 @@ const FAILED: NetworkStoreFailure = { code: "NETWORK_STORE_FAILED" };
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const DAY = 24 * 60 * 60 * 1000;
 
-export type Role = "rider" | "driver";
 export type RelationshipState = "saved" | "restricted" | "blocked";
 
+/**
+ * الشخصُ كما تعرفُه الثقة: إسقاطٌ لهويّةِ Core بحقولِ العرضِ وحدَها. لا دورَ ولا مدينةَ ولا
+ * تقييم — تلك حقائقُ منتجاتٍ أخرى (Move)، ونسخُها هنا يجعلُ Trust مالكاً ثانياً لها (H-3).
+ */
 export interface Person {
   readonly identity_id: string;
   readonly wasla_code: string;
   readonly full_name: string;
-  readonly role: Role;
-  readonly city_id: string;
-  readonly city_name_ar: string;
-  readonly city_name_en: string;
   readonly qr_token_version: number;
+  /** حالةُ توثيقِ الهويّةِ كما يُعلنُها Core (`core.identity.verified`)؛ Trust لا يوثّقُ أحداً. */
+  readonly identity_verified: boolean;
   readonly erased_at: string | null;
   readonly is_blocked: boolean;
   readonly is_staff: boolean;
-  readonly driver: {
-    readonly verification_status: "verified" | "unverified";
-    readonly vehicle_type: string | null;
-    readonly rating_average: number | null;
-    readonly rating_count: number;
-  } | null;
-  readonly rider: { readonly rating_average: number | null; readonly rating_count: number } | null;
 }
 
 export interface Engagement {
@@ -73,7 +69,6 @@ interface Relationship {
 interface Circle {
   id: string;
   owner_user_id: string;
-  city_id: string;
   name: string;
   created_at: string;
 }
@@ -81,7 +76,6 @@ interface Circle {
 interface Member {
   circle_id: string;
   member_user_id: string;
-  city_id: string;
   status: "invited" | "active";
   invited_by_user_id: string | null;
   note: string | null;
@@ -93,7 +87,6 @@ interface Member {
 }
 
 interface ConsentEntry {
-  city_id: string;
   circle_id: string | null;
   actor_user_id: string | null;
   subject_user_id: string | null;
@@ -104,7 +97,6 @@ interface ConsentEntry {
 interface Endorsement {
   endorser_user_id: string;
   subject_user_id: string;
-  city_id: string;
   endorser_consented_at: string;
   subject_consented_at: string | null;
   endorser_revoked_at: string | null;
@@ -117,10 +109,13 @@ export interface MemoryTrustStoreOptions {
   readonly now?: () => Date;
   /** مُولِّدُ معرّفاتٍ للدوائر — يُحقَنُ في الاختباراتِ لثباتِ الأثر. */
   readonly newCircleId?: () => string;
+  /** مصدرُ بايتاتِ `wasla_code` في التسجيلِ التطويريّ — يُحقَنُ لاختبارِ التصادم. */
+  readonly codeBytes?: () => Uint8Array;
 }
 
-export interface MemoryTrustStore extends TrustNetworkStore {
+export interface MemoryTrustStore extends TrustNetworkStore, DevEnrollment {
   readonly seedPerson: (person: Person) => void;
+  readonly seedTombstone: (code: string) => void;
   readonly seedEngagement: (engagement: Engagement) => void;
   readonly personByCode: (code: string) => Person | undefined;
   readonly relationshipState: (owner: string, counterpart: string) => RelationshipState | null;
@@ -142,6 +137,9 @@ function first(fullName: string | null): string | null {
 export function createMemoryTrustStore(options: MemoryTrustStoreOptions = {}): MemoryTrustStore {
   const now = options.now ?? (() => new Date());
   const newCircleId = options.newCircleId ?? (() => randomUUID());
+  const codeBytes = options.codeBytes ?? (() => randomBytes(WASLA_CODE_RANDOM_BYTES));
+  /** رموزٌ لا يُعادُ إصدارُها (`wasla_code_tombstones`). */
+  const tombstones = new Set<string>();
 
   const people = new Map<string, Person>();
   const byCode = new Map<string, string>();
@@ -246,10 +244,8 @@ export function createMemoryTrustStore(options: MemoryTrustStoreOptions = {}): M
         qr_token_version: person.qr_token_version,
         level: value,
         first_name: first(person.full_name),
-        role: person.role,
       };
     }
-    const counts = orderCounts(viewerId, targetId);
     const mine = endorsements.get(key(viewerId, targetId));
     const endorsers = [...endorsements.values()]
       .filter((e) => {
@@ -274,27 +270,8 @@ export function createMemoryTrustStore(options: MemoryTrustStoreOptions = {}): M
       wasla_code: code,
       qr_token_version: person.qr_token_version,
       first_name: first(person.full_name),
-      role: person.role,
       level: value,
-      city_name_ar: person.city_name_ar,
-      city_name_en: person.city_name_en,
-      official_verification: {
-        verified: person.driver?.verification_status === "verified",
-        vehicle_summary:
-          person.driver?.verification_status === "verified" ? person.driver.vehicle_type : null,
-      },
-      track_record: {
-        role_scope: person.role,
-        completed_count_with_viewer: counts.completed,
-        rating_average:
-          person.role === "driver"
-            ? (person.driver?.rating_average ?? null)
-            : (person.rider?.rating_average ?? null),
-        rating_count:
-          person.role === "driver"
-            ? (person.driver?.rating_count ?? 0)
-            : (person.rider?.rating_count ?? 0),
-      },
+      identity: { verified: person.identity_verified },
       endorsement: {
         opt_in_endorsed_by_viewer: mine !== undefined && mine.endorser_revoked_at === null,
         endorsed_by_circle_members: endorsers,
@@ -321,7 +298,6 @@ export function createMemoryTrustStore(options: MemoryTrustStoreOptions = {}): M
         return {
           wasla_code: code,
           first_name: first(person.full_name),
-          role: person.role,
           state: rel.state,
           updated_at: rel.updated_at,
         };
@@ -464,7 +440,6 @@ export function createMemoryTrustStore(options: MemoryTrustStoreOptions = {}): M
         return {
           wasla_code: person.wasla_code,
           first_name: first(person.full_name),
-          role: person.role,
           status: m.status,
           expires_at: m.status === "invited" ? m.expires_at : null,
         };
@@ -489,14 +464,12 @@ export function createMemoryTrustStore(options: MemoryTrustStoreOptions = {}): M
     outcome({ ok: false, reason });
 
   function log(
-    cityId: string,
     actor: string | null,
     action: string,
     subject: string | null = null,
     circleId: string | null = null,
   ): void {
     consent.push({
-      city_id: cityId,
       circle_id: circleId,
       actor_user_id: actor,
       subject_user_id: subject,
@@ -543,10 +516,10 @@ export function createMemoryTrustStore(options: MemoryTrustStoreOptions = {}): M
             return no("INVALID");
           if (state === "none") {
             relationships.delete(key(viewerId, target));
-            log(me.city_id, viewerId, "relationship.cleared", target);
+            log(viewerId, "relationship.cleared", target);
           } else {
             relationships.set(key(viewerId, target), { state, updated_at: stamp() });
-            log(me.city_id, viewerId, `relationship.${state}`, target);
+            log(viewerId, `relationship.${state}`, target);
             if (state === "blocked") {
               for (const [k, m] of [...members.entries()]) {
                 const c = circles.get(m.circle_id);
@@ -582,18 +555,17 @@ export function createMemoryTrustStore(options: MemoryTrustStoreOptions = {}): M
           const created: Circle = {
             id: newCircleId(),
             owner_user_id: viewerId,
-            city_id: me.city_id,
             name,
             created_at: stamp(),
           };
           circles.set(created.id, created);
-          log(me.city_id, viewerId, "circle.create", null, created.id);
+          log(viewerId, "circle.create", null, created.id);
           return outcome({ ok: true, circle_id: created.id });
         }
 
         case "circle.delete": {
           if (!circle || circle.owner_user_id !== viewerId) return no("CIRCLE_NOT_FOUND");
-          log(me.city_id, viewerId, "circle.delete", null, circle.id);
+          log(viewerId, "circle.delete", null, circle.id);
           circles.delete(circle.id);
           for (const [k, m] of [...members.entries()]) {
             if (m.circle_id === circle.id) members.delete(k);
@@ -634,7 +606,6 @@ export function createMemoryTrustStore(options: MemoryTrustStoreOptions = {}): M
           const invite: Member = {
             circle_id: circle.id,
             member_user_id: target,
-            city_id: circle.city_id,
             status: "invited",
             invited_by_user_id: viewerId,
             note,
@@ -647,7 +618,7 @@ export function createMemoryTrustStore(options: MemoryTrustStoreOptions = {}): M
             notification_policy: "all",
           };
           members.set(key(circle.id, target), invite);
-          log(me.city_id, viewerId, "circle.invite", target, circle.id);
+          log(viewerId, "circle.invite", target, circle.id);
           return outcome({ ok: true });
         }
 
@@ -668,10 +639,10 @@ export function createMemoryTrustStore(options: MemoryTrustStoreOptions = {}): M
               joined_at: stamp(),
               expires_at: null,
             });
-            log(me.city_id, viewerId, "circle.invite_accept", circle.owner_user_id, circle.id);
+            log(viewerId, "circle.invite_accept", circle.owner_user_id, circle.id);
           } else if (args.action === "decline") {
             members.delete(key(circle.id, viewerId));
-            log(me.city_id, viewerId, "circle.invite_decline", circle.owner_user_id, circle.id);
+            log(viewerId, "circle.invite_decline", circle.owner_user_id, circle.id);
           } else {
             return no("INVALID");
           }
@@ -683,7 +654,7 @@ export function createMemoryTrustStore(options: MemoryTrustStoreOptions = {}): M
           const mine = members.get(key(circle.id, viewerId));
           if (!mine || mine.status !== "active") return no("CIRCLE_NOT_FOUND");
           members.delete(key(circle.id, viewerId));
-          log(me.city_id, viewerId, "circle.leave", null, circle.id);
+          log(viewerId, "circle.leave", null, circle.id);
           return outcome({ ok: true });
         }
 
@@ -691,7 +662,7 @@ export function createMemoryTrustStore(options: MemoryTrustStoreOptions = {}): M
           if (!circle || circle.owner_user_id !== viewerId) return no("CIRCLE_NOT_FOUND");
           if (target === null) return no("INVALID");
           if (!members.delete(key(circle.id, target))) return no("NOT_A_MEMBER");
-          log(me.city_id, viewerId, "circle.member_remove", target, circle.id);
+          log(viewerId, "circle.member_remove", target, circle.id);
           return outcome({ ok: true });
         }
 
@@ -703,7 +674,7 @@ export function createMemoryTrustStore(options: MemoryTrustStoreOptions = {}): M
           const mine = members.get(key(circle.id, viewerId));
           if (!mine || mine.status !== "active") return no("CIRCLE_NOT_FOUND");
           members.set(key(circle.id, viewerId), { ...mine, notification_policy: policy });
-          log(me.city_id, viewerId, "circle.notification_policy", null, circle.id);
+          log(viewerId, "circle.notification_policy", null, circle.id);
           return outcome({ ok: true });
         }
 
@@ -725,7 +696,6 @@ export function createMemoryTrustStore(options: MemoryTrustStoreOptions = {}): M
           endorsements.set(k, {
             endorser_user_id: viewerId,
             subject_user_id: target,
-            city_id: me.city_id,
             endorser_consented_at:
               existing && existing.endorser_revoked_at === null ? existing.endorser_consented_at : at,
             subject_consented_at:
@@ -735,7 +705,7 @@ export function createMemoryTrustStore(options: MemoryTrustStoreOptions = {}): M
             endorser_revoked_at: null,
             updated_at: at,
           });
-          log(me.city_id, viewerId, "endorsement.give", target);
+          log(viewerId, "endorsement.give", target);
           return outcome({ ok: true });
         }
 
@@ -748,7 +718,7 @@ export function createMemoryTrustStore(options: MemoryTrustStoreOptions = {}): M
               endorser_revoked_at: stamp(),
               updated_at: stamp(),
             });
-            log(me.city_id, viewerId, "endorsement.revoke", target);
+            log(viewerId, "endorsement.revoke", target);
           }
           return outcome({ ok: true });
         }
@@ -768,7 +738,7 @@ export function createMemoryTrustStore(options: MemoryTrustStoreOptions = {}): M
             subject_revoked_at: command === "endorsement.display" ? null : stamp(),
             updated_at: stamp(),
           });
-          log(me.city_id, viewerId, command, target);
+          log(viewerId, command, target);
           return outcome({ ok: true });
         }
 
@@ -777,6 +747,30 @@ export function createMemoryTrustStore(options: MemoryTrustStoreOptions = {}): M
       }
     },
 
+    enroll: async (input) => {
+      // تصادمُ ٤٠ بتّاً نادر؛ وعشرُ محاولاتٍ ثمّ عطلٌ صريحٌ لا رمزٌ مكرَّر.
+      for (let attempt = 0; attempt < 10; attempt += 1) {
+        const code = waslaCodeFromBytes(codeBytes());
+        if (byCode.has(code) || tombstones.has(code)) continue;
+        const identity_id = randomUUID();
+        people.set(identity_id, {
+          identity_id,
+          wasla_code: code,
+          full_name: input.display_name,
+          qr_token_version: 1,
+          identity_verified: input.identity_verified,
+          erased_at: null,
+          is_blocked: false,
+          is_staff: false,
+        });
+        byCode.set(code, identity_id);
+        return ok({ identity_id, wasla_code: code });
+      }
+      return err({ code: "ENROLLMENT_FAILED" as const });
+    },
+    seedTombstone: (code) => {
+      tombstones.add(code);
+    },
     seedPerson: (person) => {
       people.set(person.identity_id, person);
       byCode.set(person.wasla_code, person.identity_id);

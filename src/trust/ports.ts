@@ -3,11 +3,11 @@
  * الحالة: منفَّذ — نسخةٌ مستقلّةٌ عن MOVE (`wasla-trust`).
  * ينتمي إلى: trust
  *
- * ثلاثةُ منافذَ فقط: مخزنُ الشبكةِ (أربعُ دوالّ)، دليلُ المعرّفِ العامِّ للمعاينة،
- * وموقِّعُ QR. كلُّ ما هوَ أبعدُ من ذلكَ (قاعدةٌ، HTTP، هويّة) يبقى خارجَ هذه الطبقة.
+ * منفذان فقط: مخزنُ الشبكةِ (أربعُ دوالّ) وموقِّعُ QR. أُزيلَ في TR-2 دليلُ المعاينةِ
+ * (`NetworkContactDirectory`) الموروثُ من Move لأنّه لم يكن موصولاً بأيِّ مسار.
+ * كلُّ ما هوَ أبعدُ من ذلكَ (قاعدةٌ، HTTP، هويّة) يبقى خارجَ هذه الطبقة.
  */
 
-import type { Result } from "../domain/result.js";
 import type { WaslaQrClaims } from "../domain/qr-token.js";
 import type {
   NetworkCommandName,
@@ -22,29 +22,4 @@ export interface WaslaQrSigner {
   sign(claims: WaslaQrClaims): string;
   /** التوقيعُ والصيغةُ وحدَهما؛ `null` لكلِّ رمزٍ لا يثبت. */
   verifySignature(token: string): WaslaQrClaims | null;
-}
-
-/**
- * مرشَّحُ المعاينة كما تقرؤه **عبارةٌ واحدةٌ** — الحجبُ والمحوُ والدورُ مُرشَّحةٌ في
- * `where` نفسِها، فيبقى عددُ الاستعلاماتِ ثابتًا في كلِّ حالةٍ (`No Block Oracle`).
- */
-export interface NetworkContactCandidate {
-  readonly qrTokenVersion: number;
-  readonly fullName: string | null;
-  readonly role: "rider" | "driver";
-  readonly driverVerified: boolean | null;
-  readonly cityNameAr: string;
-  readonly cityNameEn: string;
-}
-
-export interface NetworkContactDirectoryFailure {
-  readonly code: "NETWORK_DIRECTORY_FAILED";
-}
-
-export interface NetworkContactDirectory {
-  /** `viewerId`: مَن حظرَ السائلَ يُرشَّحُ في العبارةِ نفسِها. */
-  findByWaslaCode(
-    waslaCode: string,
-    viewerId?: string,
-  ): Promise<Result<NetworkContactCandidate | null, NetworkContactDirectoryFailure>>;
 }

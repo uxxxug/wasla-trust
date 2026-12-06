@@ -107,6 +107,6 @@ describe("relationship level", () => {
       state: "blocked",
     });
     const row = await readRow(w.store, viewer.identity_id, target.wasla_code);
-    expect(presentPerson(row, "ar")).toEqual({ found: false });
+    expect(presentPerson(row)).toEqual({ found: false });
   });
 });

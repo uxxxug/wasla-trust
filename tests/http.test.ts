@@ -7,6 +7,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Server } from "node:http";
 import { createTrustServer } from "../src/http/app.js";
+import { unsafeDevHeaderAuthenticator } from "../src/http/auth.js";
 import { person, world } from "./helpers.js";
 
 let server: Server;
@@ -20,7 +21,10 @@ beforeAll(async () => {
   const w = world(me, other);
   viewer = me.identity_id;
   target = other.wasla_code;
-  server = createTrustServer({ deps: { store: w.store, signer: () => null } });
+  server = createTrustServer({
+    deps: { store: w.store, signer: () => null },
+    authenticate: unsafeDevHeaderAuthenticator(),
+  });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const address = server.address();
   if (address === null || typeof address === "string") throw new Error("no port");
