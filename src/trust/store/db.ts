@@ -1,12 +1,17 @@
 /**
- * الغرض: أصغرُ واجهةِ قاعدةٍ يحتاجها مخزنُ الثقة — استعلامٌ واحدٌ يُعيدُ صفًّا واحدًا.
- * الحالة: منفَّذ — النسخةُ المستقلّة الأولى.
+ * الغرض: أصغرُ واجهةِ قاعدةٍ يحتاجها مخزنُ الثقةِ في PostgreSQL — حوضٌ يُعيرُ اتصالاً، واتصالٌ يُنفّذُ عبارة.
+ * الحالة: منفَّذ (TR-3). `pg.Pool` من مكتبةِ `pg` يطابقُ هذا الشكلَ كما هو؛ ولا ORM.
  * ينتمي إلى: trust/store
- *
- * لا ORM ولا حوضُ اتصالاتٍ هنا: المحوّلُ يقبلُ أيَّ شيءٍ بهذا الشكل، فتُحقَنُ `pg` في
- * الإنتاجِ ومُزيِّفٌ في الاختبار. القاعدةُ نفسُها لا تعرفُ شكلَ هذا الملفّ.
  */
 
-export interface Sql {
-  unsafe<T>(statement: string, params: readonly unknown[]): Promise<T>;
+export interface PgClient {
+  query<R = Record<string, unknown>>(
+    text: string,
+    params?: readonly unknown[],
+  ): Promise<{ rows: R[]; rowCount: number | null }>;
+  release(error?: Error | boolean): void;
+}
+
+export interface PgPool {
+  connect(): Promise<PgClient>;
 }

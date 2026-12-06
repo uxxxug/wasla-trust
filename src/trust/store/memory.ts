@@ -124,6 +124,11 @@ export interface MemoryTrustStore extends TrustNetworkStore, DevEnrollment {
   readonly circlesOf: (owner: string) => readonly Circle[];
 }
 
+/** ترتيبٌ ثابتٌ بلا اعتمادٍ على ترتيبِ الإدراج — كي يُطابِقَه PostgreSQL (`collate "C"`). */
+function byText(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
 function key(a: string, b: string): string {
   return `${a}|${b}`;
 }
@@ -261,7 +266,11 @@ export function createMemoryTrustStore(options: MemoryTrustStoreOptions = {}): M
           relationships.get(key(e.endorser_user_id, viewerId))?.state === "blocked";
         return !blockedEither;
       })
-      .sort((a, b) => Date.parse(a.subject_consented_at!) - Date.parse(b.subject_consented_at!))
+      .sort(
+        (a, b) =>
+          Date.parse(a.subject_consented_at!) - Date.parse(b.subject_consented_at!) ||
+          byText(people.get(a.endorser_user_id)!.wasla_code, people.get(b.endorser_user_id)!.wasla_code),
+      )
       .map((e) => ({ display_name: first(people.get(e.endorser_user_id)!.full_name) }));
 
     return {
@@ -303,7 +312,7 @@ export function createMemoryTrustStore(options: MemoryTrustStoreOptions = {}): M
         };
       })
       .filter((row): row is NonNullable<typeof row> => row !== null)
-      .sort((a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at));
+      .sort((a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at) || byText(a.wasla_code, b.wasla_code));
 
     const myCircles = [...circles.values()]
       .filter(
@@ -311,7 +320,7 @@ export function createMemoryTrustStore(options: MemoryTrustStoreOptions = {}): M
           c.owner_user_id === viewerId ||
           members.get(key(c.id, viewerId))?.status === "active",
       )
-      .sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at))
+      .sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at) || byText(a.id, b.id))
       .map((c) => ({
         id: c.id,
         name: c.name,
@@ -341,7 +350,7 @@ export function createMemoryTrustStore(options: MemoryTrustStoreOptions = {}): M
           m.expires_at !== null &&
           Date.parse(m.expires_at) > now().getTime(),
       )
-      .sort((a, b) => Date.parse(b.invited_at) - Date.parse(a.invited_at))
+      .sort((a, b) => Date.parse(b.invited_at) - Date.parse(a.invited_at) || byText(a.circle_id, b.circle_id))
       .flatMap((m) => {
         const circle = circles.get(m.circle_id);
         const owner = circle ? personOf(circle.owner_user_id) : undefined;
@@ -359,7 +368,6 @@ export function createMemoryTrustStore(options: MemoryTrustStoreOptions = {}): M
 
     const received = [...endorsements.values()]
       .filter((e) => e.subject_user_id === viewerId && e.endorser_revoked_at === null)
-      .sort((a, b) => Date.parse(b.endorser_consented_at) - Date.parse(a.endorser_consented_at))
       .flatMap((e) => {
         const endorser = personOf(e.endorser_user_id);
         const code = codes.get(e.endorser_user_id);
@@ -372,11 +380,11 @@ export function createMemoryTrustStore(options: MemoryTrustStoreOptions = {}): M
             endorsed_at: e.endorser_consented_at,
           },
         ];
-      });
+      })
+      .sort((a, b) => Date.parse(b.endorsed_at) - Date.parse(a.endorsed_at) || byText(a.wasla_code, b.wasla_code));
 
     const given = [...endorsements.values()]
       .filter((e) => e.endorser_user_id === viewerId && e.endorser_revoked_at === null)
-      .sort((a, b) => Date.parse(b.endorser_consented_at) - Date.parse(a.endorser_consented_at))
       .flatMap((e) => {
         const subject = personOf(e.subject_user_id);
         const code = codes.get(e.subject_user_id);
@@ -388,7 +396,8 @@ export function createMemoryTrustStore(options: MemoryTrustStoreOptions = {}): M
             endorsed_at: e.endorser_consented_at,
           },
         ];
-      });
+      })
+      .sort((a, b) => Date.parse(b.endorsed_at) - Date.parse(a.endorsed_at) || byText(a.wasla_code, b.wasla_code));
 
     const invitesLast24h = consent.filter(
       (c) =>
@@ -433,7 +442,10 @@ export function createMemoryTrustStore(options: MemoryTrustStoreOptions = {}): M
         const aj = a.joined_at === null ? Number.POSITIVE_INFINITY : Date.parse(a.joined_at);
         const bj = b.joined_at === null ? Number.POSITIVE_INFINITY : Date.parse(b.joined_at);
         if (aj !== bj) return aj < bj ? -1 : 1;
-        return Date.parse(a.invited_at) - Date.parse(b.invited_at);
+        return (
+          Date.parse(a.invited_at) - Date.parse(b.invited_at) ||
+          byText(personOf(a.member_user_id)!.wasla_code, personOf(b.member_user_id)!.wasla_code)
+        );
       })
       .map((m) => {
         const person = personOf(m.member_user_id)!;

@@ -5,16 +5,17 @@
  * وضعهُ المالكُ صراحةً (20 دائرة، 50 عضوًا، 20 دعوةً في اليوم).
  */
 import { describe, expect, it } from "vitest";
-import { command, person, row as readRow, overview as readOverview, world } from "./helpers.js";
-import { NETWORK_LIMITS, runNetworkCommand, parseNetworkCommand } from "../src/trust/contracts.js";
-import { createMemoryTrustStore } from "../src/trust/store/memory.js";
+import { conformance } from "./backends.js";
+import { command, person, row as readRow, overview as readOverview } from "../helpers.js";
+import { NETWORK_LIMITS, runNetworkCommand, parseNetworkCommand } from "../../src/trust/contracts.js";
+import { createMemoryTrustStore } from "../../src/trust/store/memory.js";
 
-describe("No Block Oracle", () => {
+conformance("No Block Oracle", (backend) => {
   it("answers NOT_FOUND for a code nobody holds, a blocked person and a staff account alike", async () => {
     const viewer = person({ full_name: "نورة" });
     const blocked = person({ is_blocked: true });
     const staff = person({ is_staff: true });
-    const w = world(viewer, blocked, staff);
+    const w = await backend.world(viewer, blocked, staff);
 
     for (const code of [blocked.wasla_code, staff.wasla_code, "WSL-0000-0000-0"]) {
       const result = await runNetworkCommand(
@@ -30,7 +31,7 @@ describe("No Block Oracle", () => {
   it("hides a person who blocked the viewer from the card and from the command alike", async () => {
     const viewer = person({ full_name: "نورة" });
     const target = person({ full_name: "سالم" });
-    const w = world(viewer, target);
+    const w = await backend.world(viewer, target);
     await command(w.store, target.identity_id, "relationship.set", {
       wasla_code: viewer.wasla_code,
       state: "blocked",
@@ -41,7 +42,7 @@ describe("No Block Oracle", () => {
   it("cuts existing membership and endorsements in both directions when one blocks", async () => {
     const a = person({ full_name: "نورة" });
     const b = person({ full_name: "سالم" });
-    const w = world(a, b);
+    const w = await backend.world(a, b);
     const created = await command(w.store, a.identity_id, "circle.create", { name: "العائلة" });
     if (!created.ok || !created.circle_id) throw new Error("circle not created");
     await command(w.store, a.identity_id, "circle.invite", {
@@ -59,7 +60,7 @@ describe("No Block Oracle", () => {
       state: "blocked",
     });
 
-    expect(w.store.membersOf(created.circle_id)).toHaveLength(0);
+    expect(await w.membersOf(created.circle_id)).toHaveLength(0);
     const overview = (await readOverview(w.store, b.identity_id)) as unknown as {
       circles: unknown[];
       endorsements_received: unknown[];
@@ -71,7 +72,7 @@ describe("No Block Oracle", () => {
   it("keeps a restricted invite invisible to the invitee without telling the inviter", async () => {
     const inviter = person({ full_name: "نورة" });
     const invitee = person({ full_name: "سالم" });
-    const w = world(inviter, invitee);
+    const w = await backend.world(inviter, invitee);
     await command(w.store, invitee.identity_id, "relationship.set", {
       wasla_code: inviter.wasla_code,
       state: "restricted",
@@ -99,7 +100,7 @@ describe("No Block Oracle", () => {
   it("refuses an invite to someone who restricted the inviter", async () => {
     const inviter = person({ full_name: "نورة" });
     const invitee = person({ full_name: "سالم" });
-    const w = world(inviter, invitee);
+    const w = await backend.world(inviter, invitee);
     await command(w.store, inviter.identity_id, "relationship.set", {
       wasla_code: invitee.wasla_code,
       state: "restricted",
@@ -114,10 +115,10 @@ describe("No Block Oracle", () => {
   });
 });
 
-describe("limits set by the owner", () => {
+conformance("limits set by the owner", (backend) => {
   it("refuses the 21st circle", async () => {
     const owner = person();
-    const w = world(owner);
+    const w = await backend.world(owner);
     for (let i = 0; i < NETWORK_LIMITS.circlesPerOwner; i += 1) {
       const created = await command(w.store, owner.identity_id, "circle.create", { name: `دائرة ${i}` });
       expect(created.ok).toBe(true);
@@ -131,7 +132,7 @@ describe("limits set by the owner", () => {
     const guests = Array.from({ length: NETWORK_LIMITS.membersPerCircle + 1 }, (_, i) =>
       person({ full_name: `ضيف ${i}` }),
     );
-    const w = world(owner, ...guests);
+    const w = await backend.world(owner, ...guests);
     const created = await command(w.store, owner.identity_id, "circle.create", { name: "كبيرة" });
     if (!created.ok || !created.circle_id) throw new Error("circle not created");
     for (let i = 0; i < NETWORK_LIMITS.membersPerCircle; i += 1) {
@@ -156,7 +157,7 @@ describe("limits set by the owner", () => {
     const guests = Array.from({ length: NETWORK_LIMITS.invitesPerDay + 2 }, (_, i) =>
       person({ full_name: `ضيف ${i}` }),
     );
-    const w = world(owner, ...guests);
+    const w = await backend.world(owner, ...guests);
     const codes = guests.map((g) => g.wasla_code);
     const circles: string[] = [];
     for (let i = 0; i < 2; i += 1) {
@@ -186,11 +187,11 @@ describe("limits set by the owner", () => {
   });
 });
 
-describe("endorsements need two separate consents", () => {
+conformance("endorsements need two separate consents", (backend) => {
   it("stays undisplayed until the profile owner agrees, then disappears when they hide it", async () => {
     const endorser = person({ full_name: "نورة" });
     const subject = person({ full_name: "سالم" });
-    const w = world(endorser, subject);
+    const w = await backend.world(endorser, subject);
     // موافقةٌ تحتاجُ صلةً: دائرةٌ مشتركة.
     const created = await command(w.store, endorser.identity_id, "circle.create", { name: "الجيران" });
     if (!created.ok || !created.circle_id) throw new Error("circle not created");
@@ -217,7 +218,7 @@ describe("endorsements need two separate consents", () => {
       wasla_code: endorser.wasla_code,
     });
     const viewer = person({ full_name: "خالد" });
-    w.store.seedPerson(viewer);
+    await w.seedPerson(viewer);
     // لا تظهرُ التزكيةُ إلا لمن يشتركُ مع المزكّي في دائرة.
     const second = await command(w.store, viewer.identity_id, "circle.create", { name: "مشتركة" });
     if (!second.ok || !second.circle_id) throw new Error("circle not created");
@@ -242,7 +243,7 @@ describe("endorsements need two separate consents", () => {
   it("refuses an endorsement without a live relationship", async () => {
     const endorser = person();
     const stranger = person();
-    const w = world(endorser, stranger);
+    const w = await backend.world(endorser, stranger);
     const result = await command(w.store, endorser.identity_id, "endorsement.give", {
       wasla_code: stranger.wasla_code,
     });
