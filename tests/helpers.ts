@@ -3,6 +3,7 @@
  * الحالة: منفَّذ — النسخةُ المستقلّة الأولى.
  */
 import { createMemoryTrustStore, type MemoryTrustStore, type Person } from "../src/trust/store/memory.js";
+import type { TrustNetworkStore } from "../src/trust/contracts.js";
 import { formatWaslaCode } from "../src/domain/wasla-code.js";
 
 export const T0 = new Date("2026-12-04T09:00:00.000Z");
@@ -42,7 +43,7 @@ export function world(...people: Person[]): World {
 }
 
 export async function row(
-  store: MemoryTrustStore,
+  store: TrustNetworkStore,
   viewer: string,
   code: string,
 ): Promise<Record<string, unknown>> {
@@ -52,7 +53,7 @@ export async function row(
 }
 
 export async function overview(
-  store: MemoryTrustStore,
+  store: TrustNetworkStore,
   viewer: string,
 ): Promise<Record<string, unknown>> {
   const result = await store.overview(viewer);
@@ -61,7 +62,7 @@ export async function overview(
 }
 
 export async function command(
-  store: MemoryTrustStore,
+  store: TrustNetworkStore,
   viewer: string,
   name: string,
   args: Record<string, unknown>,

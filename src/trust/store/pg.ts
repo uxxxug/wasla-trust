@@ -1,73 +1,769 @@
 /**
- * الغرض: مخزنُ شبكةِ الثقة — أربعُ عباراتٍ، كلٌّ منها نداءٌ واحدٌ لدالّةٍ في القاعدة
- *   (`network_person` و`network_overview` و`network_circle` و`network_command`، `WR-64` · ADR 0326).
- * الحالة: منفّذ فعلياً — `WR-64` (المرحلة 1A، PR 3).
- * ينتمي إلى: infrastructure/network
- * يُستخدم من: `apps/gateway/src/index.ts` عبرَ حقنِ التبعيات.
+ * الغرض: مخزنُ شبكةِ الثقةِ على PostgreSQL — القواعدُ نفسُها التي يحكمُها مخزنُ الذاكرة
+ *   (`memory.ts`)، بعباراتٍ مباشرةٍ على جداولِ `migrations/`.
+ * الحالة: منفَّذ (TR-3). يحلُّ محلَّ المحوّلِ الموروثِ الذي كانَ ينادي دوالَّ `network_*` غيرَ
+ *   موجودة (HANDOVER_AUDIT H-1).
+ * ينتمي إلى: trust/store
  *
- * عبارةٌ واحدةٌ لكلِّ نداءٍ في كلِّ فرع: لا يختلفُ عددُ الاستعلاماتِ بينَ «غيرُ موجودٍ» و«حظرَك»
- * (`No Block Oracle`)، والحكمُ كلُّه داخلَ الدالّة.
+ * ## الذرّيةُ والتزامن
+ *
+ * كلُّ نداءٍ معاملةٌ واحدة: الأوامرُ `begin … commit` وتبدأُ بـ`pg_advisory_xact_lock` على الفاعل،
+ * فلا يتجاوزُ أمرانِ متزامنانِ من الشخصِ نفسِه حدَّ الدوائرِ أو المقاعدِ أو الدعواتِ اليوميّة (كلُّها
+ * حصصٌ لا يكتبُها إلّا الفاعلُ نفسُه: المالكُ وحدَه يدعو). والقراءاتُ معاملةٌ `read only` بلقطةٍ
+ * واحدة (`repeatable read`) كي لا تخلطَ البطاقةُ حالتين. أيُّ خطأٍ يُرجِعُ المعاملةَ ويعودُ
+ * `NETWORK_STORE_FAILED` — لا نجاحَ جزئيّ.
+ *
+ * ## الحكَم
+ *
+ * `tests/conformance/*.ts` مجموعةٌ واحدةٌ تُشغَّلُ على المخزنين؛ فإنِ اختلفا فالمجموعةُ هي الحكم.
+ * الساعةُ تُحقَنُ (`now`) وتُمرَّرُ معاملاً لكلِّ عبارةٍ — لا `now()` من القاعدة — كي تكونَ الاختباراتُ
+ * حاسمةً على المخزنينِ معاً.
+ *
+ * ## No Block Oracle
+ *
+ * «غيرُ موجود» و«محجوب» و«ممحوّ» و«طاقم» و«حظرَك» عبارةٌ واحدةٌ بعينِها (`VISIBLE_TARGET`)
+ * تُعيدُ صفّاً أو لا شيء؛ فالمسارُ بعدَها واحدٌ في كلِّ تلك الحالات.
  */
 
+import { randomBytes, randomUUID } from "node:crypto";
+import { err, ok, type Result } from "../../domain/result.js";
+import { WASLA_CODE_RANDOM_BYTES, waslaCodeFromBytes } from "../../domain/wasla-code.js";
 import type {
   NetworkCommandName,
   NetworkCommandOutcome,
   NetworkStoreFailure,
+  RelationshipLevel,
   TrustNetworkStore,
 } from "../contracts.js";
-import { err, ok, type Result } from "../../domain/result.js";
-import type { Sql } from "./db.js";
-
-export const NETWORK_PERSON_SQL = "select network_person($1::uuid, $2::text) as r";
-export const NETWORK_OVERVIEW_SQL = "select network_overview($1::uuid) as r";
-export const NETWORK_CIRCLE_SQL = "select network_circle($1::uuid, $2::uuid) as r";
-export const NETWORK_COMMAND_SQL =
-  "select network_command($1::uuid, $2::text, $3::text::jsonb) as r";
+import { NETWORK_LIMITS } from "../contracts.js";
+import type { DevEnrollment } from "../enrollment.js";
+import type { PgClient, PgPool } from "./db.js";
 
 const FAILED: NetworkStoreFailure = { code: "NETWORK_STORE_FAILED" };
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const DAY_MS = 24 * 60 * 60 * 1000;
 
-export function createTrustNetworkStore(sql: Sql): TrustNetworkStore {
-  const one = async (
-    statement: string,
-    params: readonly unknown[],
-  ): Promise<Result<unknown, NetworkStoreFailure>> => {
+export interface PgTrustStoreOptions {
+  readonly now?: () => Date;
+  readonly newCircleId?: () => string;
+  readonly codeBytes?: () => Uint8Array;
+}
+
+export interface PgTrustStore extends TrustNetworkStore, DevEnrollment {}
+
+/** عبارةٌ واحدةٌ لكلِّ أسبابِ الإخفاء — انظر رأسَ الملفّ. `$1` السائل، `$2` الرمز. */
+export const VISIBLE_TARGET = `
+  select p.identity_id::text as id
+    from trust_person p
+   where p.wasla_code = $2
+     and p.erased_at is null and not p.is_blocked and not p.is_staff
+     and not exists (
+       select 1 from network_relationships r
+        where r.owner_identity_id = p.identity_id and r.counterpart_identity_id = $1::uuid
+          and r.state = 'blocked')`;
+
+/** عضويّةٌ نشطةٌ مشتركة بينَ تعبيرَين (`a`، `b`) — نظيرُ `shareCircle` في `memory.ts`. */
+function shares(a: string, b: string): string {
+  return `(
+    ${a} = ${b}
+    or exists (
+      select 1 from circles c join circle_members m on m.circle_id = c.id and m.status = 'active'
+       where (c.owner_identity_id = ${a} and m.member_identity_id = ${b})
+          or (c.owner_identity_id = ${b} and m.member_identity_id = ${a}))
+    or exists (
+      select 1 from circle_members m1 join circle_members m2 on m2.circle_id = m1.circle_id
+       where m1.member_identity_id = ${a} and m1.status = 'active'
+         and m2.member_identity_id = ${b} and m2.status = 'active'))`;
+}
+
+/** كلُّ ما يحتاجُه حسابُ المستوى في عبارةٍ واحدة. `$1` السائل، `$2` الهدف، `$3` الآن. */
+const LEVEL_FACTS = `
+  select
+    (select state from network_relationships
+      where owner_identity_id = $1::uuid and counterpart_identity_id = $2::uuid) as state,
+    (select coalesce(sum(completed), 0)::int from trust_engagement
+      where (a_identity_id = $1::uuid and b_identity_id = $2::uuid)
+         or (a_identity_id = $2::uuid and b_identity_id = $1::uuid)) as completed,
+    (select coalesce(sum(active), 0)::int from trust_engagement
+      where (a_identity_id = $1::uuid and b_identity_id = $2::uuid)
+         or (a_identity_id = $2::uuid and b_identity_id = $1::uuid)) as active,
+    ${shares("$1::uuid", "$2::uuid")} as shared,
+    exists (
+      select 1 from circle_members m join circles c on c.id = m.circle_id
+       where m.status = 'invited' and m.expires_at > $3::timestamptz
+         and ((c.owner_identity_id = $1::uuid and m.member_identity_id = $2::uuid)
+           or (c.owner_identity_id = $2::uuid and m.member_identity_id = $1::uuid
+               and not m.hidden_from_member))) as pending`;
+
+interface LevelFacts {
+  state: string | null;
+  completed: number;
+  active: number;
+  shared: boolean;
+  pending: boolean;
+}
+
+function levelFrom(f: LevelFacts): RelationshipLevel | "NONE" {
+  if (f.state === "blocked") return "BLOCKED";
+  if (f.state === "restricted") return "RESTRICTED";
+  if (f.active > 0) return "ACTIVE_ENGAGEMENT";
+  if (f.shared) return "CIRCLE_MEMBER";
+  if (f.completed > 0) return "VERIFIED_COUNTERPART";
+  if (f.pending) return "REQUEST_PENDING";
+  if (f.state === "saved") return "SAVED_CONTACT";
+  return "NONE";
+}
+
+function first(fullName: string | null): string | null {
+  if (typeof fullName !== "string") return null;
+  const word = fullName.trim().split(/\s+/u)[0] ?? "";
+  return word.length === 0 ? null : Array.from(word).slice(0, 40).join("");
+}
+
+function iso(value: unknown): string | null {
+  if (value === null || value === undefined) return null;
+  return (value instanceof Date ? value : new Date(String(value))).toISOString();
+}
+
+const ENDORSE_ELIGIBLE = new Set(["CIRCLE_MEMBER", "VERIFIED_COUNTERPART", "ACTIVE_ENGAGEMENT"]);
+
+export function createPgTrustStore(pool: PgPool, options: PgTrustStoreOptions = {}): PgTrustStore {
+  const now = options.now ?? (() => new Date());
+  const newCircleId = options.newCircleId ?? (() => randomUUID());
+  const codeBytes = options.codeBytes ?? (() => randomBytes(WASLA_CODE_RANDOM_BYTES));
+
+  /** معاملةٌ واحدةٌ لكلِّ نداء؛ أيُّ رميٍ يُرجِعُها ويعودُ عطلاً. */
+  async function tx<T>(
+    mode: "read" | "write",
+    lockOn: string | null,
+    work: (c: PgClient, at: Date) => Promise<T>,
+  ): Promise<Result<T, NetworkStoreFailure>> {
+    let client: PgClient;
     try {
-      const rows = await sql.unsafe<{ r: unknown }[]>(statement, params as never[]);
-      const value = rows[0]?.r;
-      return value === undefined || value === null ? err(FAILED) : ok(value);
+      client = await pool.connect();
     } catch {
       return err(FAILED);
     }
-  };
-  return {
-    person: (viewerId, waslaCode) =>
-      UUID.test(viewerId)
-        ? one(NETWORK_PERSON_SQL, [viewerId, waslaCode])
-        : Promise.resolve(err(FAILED)),
-    overview: (viewerId) =>
-      UUID.test(viewerId) ? one(NETWORK_OVERVIEW_SQL, [viewerId]) : Promise.resolve(err(FAILED)),
-    circle: (viewerId, circleId) =>
-      UUID.test(viewerId) && UUID.test(circleId)
-        ? one(NETWORK_CIRCLE_SQL, [viewerId, circleId])
-        : Promise.resolve(ok({ found: false })),
-    command: async (
-      viewerId: string,
-      command: NetworkCommandName,
-      args: Readonly<Record<string, unknown>>,
-    ): Promise<Result<NetworkCommandOutcome, NetworkStoreFailure>> => {
-      if (!UUID.test(viewerId)) return err(FAILED);
-      const result = await one(NETWORK_COMMAND_SQL, [viewerId, command, JSON.stringify(args)]);
-      if (!result.ok) return result;
-      const value = result.value;
-      if (
-        typeof value !== "object" ||
-        value === null ||
-        typeof (value as { ok?: unknown }).ok !== "boolean"
-      ) {
-        return err(FAILED);
+    try {
+      await client.query(
+        mode === "read" ? "begin isolation level repeatable read read only" : "begin",
+      );
+      if (lockOn !== null) {
+        await client.query("select pg_advisory_xact_lock(hashtextextended($1, 0))", [
+          `trust:actor:${lockOn}`,
+        ]);
       }
-      return ok(value as NetworkCommandOutcome);
+      const value = await work(client, now());
+      await client.query("commit");
+      client.release();
+      return ok(value);
+    } catch (error) {
+      try {
+        await client.query("rollback");
+        client.release();
+      } catch {
+        client.release(true);
+      }
+      void error;
+      return err(FAILED);
+    }
+  }
+
+  async function visibleTarget(c: PgClient, viewerId: string, code: string): Promise<string | null> {
+    const { rows } = await c.query<{ id: string }>(VISIBLE_TARGET, [viewerId, code]);
+    return rows[0]?.id ?? null;
+  }
+
+  async function level(c: PgClient, viewerId: string, targetId: string, at: Date) {
+    const { rows } = await c.query<LevelFacts>(LEVEL_FACTS, [viewerId, targetId, at]);
+    return levelFrom(rows[0]!);
+  }
+
+  async function log(
+    c: PgClient,
+    at: Date,
+    actor: string,
+    action: string,
+    subject: string | null = null,
+    circleId: string | null = null,
+  ): Promise<void> {
+    await c.query(
+      `insert into circle_consent_log (circle_id, actor_identity_id, subject_identity_id, action, created_at)
+       values ($1::uuid, $2::uuid, $3::uuid, $4, $5::timestamptz)`,
+      [circleId, actor, subject, action, at],
+    );
+  }
+
+  async function personRow(c: PgClient, viewerId: string, code: string, at: Date): Promise<unknown> {
+    const targetId = await visibleTarget(c, viewerId, code);
+    if (targetId === null) return { found: false };
+    const { rows } = await c.query<{
+      full_name: string | null;
+      qr_token_version: number;
+      identity_verified: boolean;
+    }>(
+      "select full_name, qr_token_version, identity_verified from trust_person where identity_id = $1::uuid",
+      [targetId],
+    );
+    const person = rows[0]!;
+    if (targetId === viewerId) {
+      return { found: true, self: true, qr_token_version: person.qr_token_version };
+    }
+    const value = await level(c, viewerId, targetId, at);
+    if (value === "BLOCKED") {
+      return {
+        found: true,
+        self: false,
+        wasla_code: code,
+        qr_token_version: person.qr_token_version,
+        level: value,
+        first_name: first(person.full_name),
+      };
+    }
+    const mine = await c.query<{ revoked: boolean }>(
+      `select endorser_revoked_at is not null as revoked from network_endorsements
+        where endorser_identity_id = $1::uuid and subject_identity_id = $2::uuid`,
+      [viewerId, targetId],
+    );
+    const endorsers = await c.query<{ full_name: string | null }>(
+      `select p.full_name
+         from network_endorsements e
+         join trust_person p on p.identity_id = e.endorser_identity_id
+        where e.subject_identity_id = $2::uuid
+          and e.endorser_identity_id <> $1::uuid
+          and e.endorser_revoked_at is null
+          and e.subject_consented_at is not null and e.subject_revoked_at is null
+          and p.erased_at is null and not p.is_blocked
+          and ${shares("$1::uuid", "e.endorser_identity_id")}
+          and not exists (
+            select 1 from network_relationships r
+             where r.state = 'blocked'
+               and ((r.owner_identity_id = $1::uuid and r.counterpart_identity_id = e.endorser_identity_id)
+                 or (r.owner_identity_id = e.endorser_identity_id and r.counterpart_identity_id = $1::uuid)))
+        order by e.subject_consented_at, p.wasla_code collate "C"`,
+      [viewerId, targetId],
+    );
+    return {
+      found: true,
+      self: false,
+      wasla_code: code,
+      qr_token_version: person.qr_token_version,
+      first_name: first(person.full_name),
+      level: value,
+      identity: { verified: person.identity_verified },
+      endorsement: {
+        opt_in_endorsed_by_viewer: mine.rows[0] !== undefined && !mine.rows[0].revoked,
+        endorsed_by_circle_members: endorsers.rows.map((e) => ({ display_name: first(e.full_name) })),
+      },
+      can_endorse: ENDORSE_ELIGIBLE.has(value),
+    };
+  }
+
+  async function overviewRow(c: PgClient, viewerId: string, at: Date): Promise<unknown> {
+    const contacts = await c.query<{
+      wasla_code: string;
+      full_name: string | null;
+      state: string;
+      updated_at: Date;
+    }>(
+      `select p.wasla_code, p.full_name, r.state, r.updated_at
+         from network_relationships r
+         join trust_person p on p.identity_id = r.counterpart_identity_id
+        where r.owner_identity_id = $1::uuid and p.erased_at is null
+          and not exists (
+            select 1 from network_relationships b
+             where b.owner_identity_id = r.counterpart_identity_id
+               and b.counterpart_identity_id = $1::uuid and b.state = 'blocked')
+        order by r.updated_at desc, p.wasla_code collate "C"`,
+      [viewerId],
+    );
+    const circles = await c.query<{
+      id: string;
+      name: string;
+      is_owner: boolean;
+      active_members: number;
+      pending_invites: number | null;
+      created_at: Date;
+    }>(
+      `select c.id::text as id, c.name, c.owner_identity_id = $1::uuid as is_owner, c.created_at,
+              (select count(*)::int from circle_members m
+                where m.circle_id = c.id and m.status = 'active') as active_members,
+              case when c.owner_identity_id = $1::uuid then
+                (select count(*)::int from circle_members m
+                  where m.circle_id = c.id and m.status = 'invited' and m.expires_at > $2::timestamptz)
+              end as pending_invites
+         from circles c
+        where c.owner_identity_id = $1::uuid
+           or exists (select 1 from circle_members m
+                       where m.circle_id = c.id and m.member_identity_id = $1::uuid and m.status = 'active')
+        order by c.created_at, c.id::text collate "C"`,
+      [viewerId, at],
+    );
+    const incoming = await c.query<{
+      circle_id: string;
+      circle_name: string;
+      owner_name: string | null;
+      note: string | null;
+      expires_at: Date;
+    }>(
+      `select c.id::text as circle_id, c.name as circle_name, o.full_name as owner_name, m.note, m.expires_at
+         from circle_members m
+         join circles c on c.id = m.circle_id
+         join trust_person o on o.identity_id = c.owner_identity_id
+        where m.member_identity_id = $1::uuid and m.status = 'invited' and not m.hidden_from_member
+          and m.expires_at > $2::timestamptz and o.erased_at is null and not o.is_blocked
+        order by m.invited_at desc, c.id::text collate "C"`,
+      [viewerId, at],
+    );
+    const received = await c.query<{
+      wasla_code: string;
+      full_name: string | null;
+      displayed: boolean;
+      endorsed_at: Date;
+    }>(
+      `select p.wasla_code, p.full_name,
+              (e.subject_consented_at is not null and e.subject_revoked_at is null) as displayed,
+              e.endorser_consented_at as endorsed_at
+         from network_endorsements e
+         join trust_person p on p.identity_id = e.endorser_identity_id
+        where e.subject_identity_id = $1::uuid and e.endorser_revoked_at is null and p.erased_at is null
+        order by e.endorser_consented_at desc, p.wasla_code collate "C"`,
+      [viewerId],
+    );
+    const given = await c.query<{ wasla_code: string; full_name: string | null; endorsed_at: Date }>(
+      `select p.wasla_code, p.full_name, e.endorser_consented_at as endorsed_at
+         from network_endorsements e
+         join trust_person p on p.identity_id = e.subject_identity_id
+        where e.endorser_identity_id = $1::uuid and e.endorser_revoked_at is null and p.erased_at is null
+        order by e.endorser_consented_at desc, p.wasla_code collate "C"`,
+      [viewerId],
+    );
+    const counts = await c.query<{ owned: number; invites: number }>(
+      `select (select count(*)::int from circles where owner_identity_id = $1::uuid) as owned,
+              (select count(*)::int from circle_consent_log
+                where actor_identity_id = $1::uuid and action = 'circle.invite'
+                  and created_at > $2::timestamptz) as invites`,
+      [viewerId, new Date(at.getTime() - DAY_MS)],
+    );
+    return {
+      contacts: contacts.rows.map((r) => ({
+        wasla_code: r.wasla_code,
+        first_name: first(r.full_name),
+        state: r.state,
+        updated_at: iso(r.updated_at),
+      })),
+      circles: circles.rows.map((r) => ({
+        id: r.id,
+        name: r.name,
+        is_owner: r.is_owner,
+        active_members: r.active_members,
+        pending_invites: r.pending_invites,
+        created_at: iso(r.created_at),
+      })),
+      incoming_invites: incoming.rows.map((r) => ({
+        circle_id: r.circle_id,
+        circle_name: r.circle_name,
+        inviter_first_name: first(r.owner_name),
+        note: r.note,
+        expires_at: iso(r.expires_at),
+      })),
+      endorsements_received: received.rows.map((r) => ({
+        wasla_code: r.wasla_code,
+        first_name: first(r.full_name),
+        displayed: r.displayed,
+        endorsed_at: iso(r.endorsed_at),
+      })),
+      endorsements_given: given.rows.map((r) => ({
+        wasla_code: r.wasla_code,
+        first_name: first(r.full_name),
+        endorsed_at: iso(r.endorsed_at),
+      })),
+      limits: {
+        circles_max: NETWORK_LIMITS.circlesPerOwner,
+        members_per_circle_max: NETWORK_LIMITS.membersPerCircle,
+        invites_per_day_max: NETWORK_LIMITS.invitesPerDay,
+        circles_owned: counts.rows[0]!.owned,
+        invites_last_24h: counts.rows[0]!.invites,
+      },
+    };
+  }
+
+  async function circleRow(c: PgClient, viewerId: string, circleId: string, at: Date): Promise<unknown> {
+    const head = await c.query<{
+      id: string;
+      name: string;
+      owner: boolean;
+      owner_name: string | null;
+      policy: string | null;
+    }>(
+      `select c.id::text as id, c.name, c.owner_identity_id = $1::uuid as owner, o.full_name as owner_name,
+              (select m.notification_policy from circle_members m
+                where m.circle_id = c.id and m.member_identity_id = $1::uuid and m.status = 'active') as policy
+         from circles c left join trust_person o on o.identity_id = c.owner_identity_id
+        where c.id = $2::uuid`,
+      [viewerId, circleId],
+    );
+    const circle = head.rows[0];
+    if (!circle) return { found: false };
+    if (!circle.owner && circle.policy === null) return { found: false };
+    const members = await c.query<{
+      wasla_code: string;
+      full_name: string | null;
+      status: "invited" | "active";
+      expires_at: Date | null;
+    }>(
+      `select p.wasla_code, p.full_name, m.status, m.expires_at
+         from circle_members m
+         join trust_person p on p.identity_id = m.member_identity_id
+        where m.circle_id = $2::uuid and p.erased_at is null
+          and (m.status = 'active' or ($3::boolean and m.expires_at > $4::timestamptz))
+          and not exists (
+            select 1 from network_relationships r
+             where r.owner_identity_id = m.member_identity_id and r.counterpart_identity_id = $1::uuid
+               and r.state = 'blocked')
+        order by (m.status = 'active') desc, m.joined_at asc nulls last, m.invited_at, p.wasla_code collate "C"`,
+      [viewerId, circleId, circle.owner, at],
+    );
+    return {
+      found: true,
+      circle: {
+        id: circle.id,
+        name: circle.name,
+        is_owner: circle.owner,
+        owner_first_name: first(circle.owner_name),
+        my_notification_policy: circle.policy,
+        members: members.rows.map((m) => ({
+          wasla_code: m.wasla_code,
+          first_name: first(m.full_name),
+          status: m.status,
+          expires_at: m.status === "invited" ? iso(m.expires_at) : null,
+        })),
+      },
+    };
+  }
+
+  const no = (reason: string): NetworkCommandOutcome => ({ ok: false, reason });
+
+  async function runCommand(
+    c: PgClient,
+    viewerId: string,
+    command: NetworkCommandName,
+    args: Readonly<Record<string, unknown>>,
+    at: Date,
+  ): Promise<NetworkCommandOutcome> {
+    const me = await c.query(
+      "select 1 from trust_person where identity_id = $1::uuid and erased_at is null and not is_blocked",
+      [viewerId],
+    );
+    if (me.rows.length === 0) return no("ACTOR_UNAVAILABLE");
+
+    const code = typeof args.wasla_code === "string" ? args.wasla_code : null;
+    let target: string | null = null;
+    if (code !== null) {
+      target = await visibleTarget(c, viewerId, code);
+      if (target === null) return no("NOT_FOUND");
+      if (target === viewerId) return no("SELF");
+    }
+
+    const circleArg = typeof args.circle_id === "string" ? args.circle_id : null;
+    let circle: { id: string; owner: string } | undefined;
+    if (circleArg !== null) {
+      if (!UUID.test(circleArg)) return no("CIRCLE_NOT_FOUND");
+      const found = await c.query<{ id: string; owner: string }>(
+        "select id::text as id, owner_identity_id::text as owner from circles where id = $1::uuid",
+        [circleArg],
+      );
+      circle = found.rows[0];
+      if (!circle) return no("CIRCLE_NOT_FOUND");
+    }
+
+    switch (command) {
+      case "relationship.set": {
+        if (target === null) return no("INVALID");
+        const state = args.state;
+        if (state !== "none" && state !== "saved" && state !== "restricted" && state !== "blocked")
+          return no("INVALID");
+        if (state === "none") {
+          await c.query(
+            "delete from network_relationships where owner_identity_id = $1::uuid and counterpart_identity_id = $2::uuid",
+            [viewerId, target],
+          );
+          await log(c, at, viewerId, "relationship.cleared", target);
+        } else {
+          await c.query(
+            `insert into network_relationships (owner_identity_id, counterpart_identity_id, state, created_at, updated_at)
+             values ($1::uuid, $2::uuid, $3, $4::timestamptz, $4::timestamptz)
+             on conflict (owner_identity_id, counterpart_identity_id)
+             do update set state = excluded.state, updated_at = excluded.updated_at`,
+            [viewerId, target, state, at],
+          );
+          await log(c, at, viewerId, `relationship.${state}`, target);
+          if (state === "blocked") {
+            await c.query(
+              `delete from circle_members m using circles c
+                where c.id = m.circle_id
+                  and ((c.owner_identity_id = $1::uuid and m.member_identity_id = $2::uuid)
+                    or (c.owner_identity_id = $2::uuid and m.member_identity_id = $1::uuid))`,
+              [viewerId, target],
+            );
+            await c.query(
+              `delete from network_endorsements
+                where (endorser_identity_id = $1::uuid and subject_identity_id = $2::uuid)
+                   or (endorser_identity_id = $2::uuid and subject_identity_id = $1::uuid)`,
+              [viewerId, target],
+            );
+          } else if (state === "restricted") {
+            await c.query(
+              `update circle_members m set hidden_from_member = true
+                 from circles c
+                where c.id = m.circle_id and c.owner_identity_id = $2::uuid
+                  and m.member_identity_id = $1::uuid and m.status = 'invited'`,
+              [viewerId, target],
+            );
+          }
+        }
+        return { ok: true, level: await level(c, viewerId, target, at) };
+      }
+
+      case "circle.create": {
+        const name = typeof args.name === "string" ? args.name.trim() : "";
+        const owned = await c.query<{ n: number }>(
+          "select count(*)::int as n from circles where owner_identity_id = $1::uuid",
+          [viewerId],
+        );
+        if (owned.rows[0]!.n >= NETWORK_LIMITS.circlesPerOwner) return no("CIRCLE_LIMIT");
+        const id = newCircleId();
+        await c.query(
+          `insert into circles (id, owner_identity_id, name, created_at, updated_at)
+           values ($1::uuid, $2::uuid, $3, $4::timestamptz, $4::timestamptz)`,
+          [id, viewerId, name, at],
+        );
+        await log(c, at, viewerId, "circle.create", null, id);
+        return { ok: true, circle_id: id };
+      }
+
+      case "circle.delete": {
+        if (!circle || circle.owner !== viewerId) return no("CIRCLE_NOT_FOUND");
+        await log(c, at, viewerId, "circle.delete", null, circle.id);
+        await c.query("delete from circles where id = $1::uuid", [circle.id]);
+        return { ok: true };
+      }
+
+      case "circle.invite": {
+        if (!circle || circle.owner !== viewerId) return no("CIRCLE_NOT_FOUND");
+        if (target === null) return no("INVALID");
+        const value = await level(c, viewerId, target, at);
+        if (value === "BLOCKED" || value === "RESTRICTED") return no("NOT_ELIGIBLE");
+        const facts = await c.query<{
+          existing: string | null;
+          existing_live: boolean;
+          seats: number;
+          daily: number;
+          hidden: boolean;
+        }>(
+          `select
+             (select status from circle_members where circle_id = $1::uuid and member_identity_id = $2::uuid) as existing,
+             coalesce((select expires_at > $4::timestamptz from circle_members
+                        where circle_id = $1::uuid and member_identity_id = $2::uuid), false) as existing_live,
+             (select count(*)::int from circle_members
+               where circle_id = $1::uuid and (status = 'active' or expires_at > $4::timestamptz)) as seats,
+             (select count(*)::int from circle_consent_log
+               where actor_identity_id = $3::uuid and action = 'circle.invite'
+                 and created_at > $5::timestamptz) as daily,
+             exists (select 1 from network_relationships
+                      where owner_identity_id = $2::uuid and counterpart_identity_id = $3::uuid
+                        and state = 'restricted') as hidden`,
+          [circle.id, target, viewerId, at, new Date(at.getTime() - DAY_MS)],
+        );
+        const f = facts.rows[0]!;
+        if (f.existing === "active") return no("ALREADY_MEMBER");
+        if (f.existing === "invited" && f.existing_live) return no("ALREADY_INVITED");
+        if (f.seats >= NETWORK_LIMITS.membersPerCircle) return no("MEMBER_LIMIT");
+        if (f.daily >= NETWORK_LIMITS.invitesPerDay) return no("DAILY_INVITE_LIMIT");
+        const note =
+          typeof args.note === "string" && args.note.trim() !== "" ? args.note.trim() : null;
+        const expires = new Date(at.getTime() + NETWORK_LIMITS.inviteTtlDays * DAY_MS);
+        await c.query(
+          `insert into circle_members
+             (circle_id, member_identity_id, status, invited_by_identity_id, note, hidden_from_member,
+              invited_at, expires_at, joined_at, notification_policy)
+           values ($1::uuid, $2::uuid, 'invited', $3::uuid, $4, $5, $6::timestamptz, $7::timestamptz, null, 'all')
+           on conflict (circle_id, member_identity_id) do update set
+             status = 'invited', invited_by_identity_id = excluded.invited_by_identity_id,
+             note = excluded.note, hidden_from_member = excluded.hidden_from_member,
+             invited_at = excluded.invited_at, expires_at = excluded.expires_at,
+             joined_at = null, notification_policy = 'all'`,
+          [circle.id, target, viewerId, note, f.hidden, at, expires],
+        );
+        await log(c, at, viewerId, "circle.invite", target, circle.id);
+        return { ok: true };
+      }
+
+      case "circle.respond": {
+        if (!circle) return no("CIRCLE_NOT_FOUND");
+        const mine = await c.query(
+          `select 1 from circle_members
+            where circle_id = $1::uuid and member_identity_id = $2::uuid and status = 'invited'
+              and not hidden_from_member and expires_at > $3::timestamptz`,
+          [circle.id, viewerId, at],
+        );
+        if (mine.rows.length === 0) return no("CIRCLE_NOT_FOUND");
+        if (args.action === "accept") {
+          await c.query(
+            `update circle_members set status = 'active', joined_at = $3::timestamptz, expires_at = null
+              where circle_id = $1::uuid and member_identity_id = $2::uuid`,
+            [circle.id, viewerId, at],
+          );
+          await log(c, at, viewerId, "circle.invite_accept", circle.owner, circle.id);
+        } else if (args.action === "decline") {
+          await c.query(
+            "delete from circle_members where circle_id = $1::uuid and member_identity_id = $2::uuid",
+            [circle.id, viewerId],
+          );
+          await log(c, at, viewerId, "circle.invite_decline", circle.owner, circle.id);
+        } else {
+          return no("INVALID");
+        }
+        return { ok: true };
+      }
+
+      case "circle.leave": {
+        if (!circle) return no("CIRCLE_NOT_FOUND");
+        const left = await c.query(
+          `delete from circle_members
+            where circle_id = $1::uuid and member_identity_id = $2::uuid and status = 'active'`,
+          [circle.id, viewerId],
+        );
+        if (left.rowCount === 0) return no("CIRCLE_NOT_FOUND");
+        await log(c, at, viewerId, "circle.leave", null, circle.id);
+        return { ok: true };
+      }
+
+      case "circle.remove_member": {
+        if (!circle || circle.owner !== viewerId) return no("CIRCLE_NOT_FOUND");
+        if (target === null) return no("INVALID");
+        const removed = await c.query(
+          "delete from circle_members where circle_id = $1::uuid and member_identity_id = $2::uuid",
+          [circle.id, target],
+        );
+        if (removed.rowCount === 0) return no("NOT_A_MEMBER");
+        await log(c, at, viewerId, "circle.member_remove", target, circle.id);
+        return { ok: true };
+      }
+
+      case "circle.notification_policy": {
+        if (!circle) return no("CIRCLE_NOT_FOUND");
+        const policy = args.policy;
+        if (policy !== "all" && policy !== "important" && policy !== "none") return no("INVALID");
+        const updated = await c.query(
+          `update circle_members set notification_policy = $3
+            where circle_id = $1::uuid and member_identity_id = $2::uuid and status = 'active'`,
+          [circle.id, viewerId, policy],
+        );
+        if (updated.rowCount === 0) return no("CIRCLE_NOT_FOUND");
+        await log(c, at, viewerId, "circle.notification_policy", null, circle.id);
+        return { ok: true };
+      }
+
+      case "endorsement.give": {
+        if (target === null) return no("INVALID");
+        const value = await level(c, viewerId, target, at);
+        if (!ENDORSE_ELIGIBLE.has(value)) return no("NOT_ELIGIBLE");
+        const restricted = await c.query(
+          `select 1 from network_relationships
+            where owner_identity_id = $1::uuid and counterpart_identity_id = $2::uuid and state = 'restricted'`,
+          [target, viewerId],
+        );
+        // مَن قيّدَ المزكّي لا يعلمُ بالتزكية ولا يُكتَبُ له شيء؛ والجوابُ نجاحٌ كي لا يُكشَفَ التقييد.
+        if (restricted.rows.length > 0) return { ok: true };
+        await c.query(
+          `insert into network_endorsements as e
+             (endorser_identity_id, subject_identity_id, endorser_consented_at, subject_consented_at,
+              endorser_revoked_at, subject_revoked_at, created_at, updated_at)
+           values ($1::uuid, $2::uuid, $3::timestamptz, null, null, null, $3::timestamptz, $3::timestamptz)
+           on conflict (endorser_identity_id, subject_identity_id) do update set
+             endorser_consented_at = case when e.endorser_revoked_at is null
+                                          then e.endorser_consented_at else excluded.endorser_consented_at end,
+             subject_consented_at  = case when e.endorser_revoked_at is null then e.subject_consented_at else null end,
+             subject_revoked_at    = case when e.endorser_revoked_at is null then e.subject_revoked_at else null end,
+             endorser_revoked_at   = null,
+             updated_at            = excluded.updated_at`,
+          [viewerId, target, at],
+        );
+        await log(c, at, viewerId, "endorsement.give", target);
+        return { ok: true };
+      }
+
+      case "endorsement.revoke": {
+        if (target === null) return no("INVALID");
+        const revoked = await c.query(
+          `update network_endorsements set endorser_revoked_at = $3::timestamptz, updated_at = $3::timestamptz
+            where endorser_identity_id = $1::uuid and subject_identity_id = $2::uuid
+              and endorser_revoked_at is null`,
+          [viewerId, target, at],
+        );
+        if ((revoked.rowCount ?? 0) > 0) await log(c, at, viewerId, "endorsement.revoke", target);
+        return { ok: true };
+      }
+
+      case "endorsement.display":
+      case "endorsement.hide": {
+        if (target === null) return no("INVALID");
+        // صاحبُ الملفِّ (السائل) يوافقُ على تزكيةِ `target` له؛ الصفُّ مفتاحُه (المزكّي، صاحبُ الملفّ).
+        const changed = await c.query(
+          command === "endorsement.display"
+            ? `update network_endorsements set subject_consented_at = $3::timestamptz,
+                      subject_revoked_at = null, updated_at = $3::timestamptz
+                where endorser_identity_id = $1::uuid and subject_identity_id = $2::uuid
+                  and endorser_revoked_at is null`
+            : `update network_endorsements set subject_revoked_at = $3::timestamptz, updated_at = $3::timestamptz
+                where endorser_identity_id = $1::uuid and subject_identity_id = $2::uuid
+                  and endorser_revoked_at is null`,
+          [target, viewerId, at],
+        );
+        if (changed.rowCount === 0) return no("ENDORSEMENT_NOT_FOUND");
+        await log(c, at, viewerId, command, target);
+        return { ok: true };
+      }
+
+      default:
+        return no("INVALID");
+    }
+  }
+
+  return {
+    person: async (viewerId, code) =>
+      UUID.test(viewerId) ? tx("read", null, (c, at) => personRow(c, viewerId, code, at)) : err(FAILED),
+    overview: async (viewerId) =>
+      UUID.test(viewerId) ? tx("read", null, (c, at) => overviewRow(c, viewerId, at)) : err(FAILED),
+    circle: async (viewerId, circleId) => {
+      if (!UUID.test(viewerId)) return err(FAILED);
+      if (!UUID.test(circleId)) return ok({ found: false });
+      return tx("read", null, (c, at) => circleRow(c, viewerId, circleId, at));
+    },
+    command: async (viewerId, command, args) => {
+      if (!UUID.test(viewerId)) return err(FAILED);
+      return tx("write", viewerId, (c, at) => runCommand(c, viewerId, command, args, at));
+    },
+    enroll: async (input) => {
+      const result = await tx("write", null, async (c) => {
+        for (let attempt = 0; attempt < 10; attempt += 1) {
+          const code = waslaCodeFromBytes(codeBytes());
+          const inserted = await c.query<{ id: string }>(
+            `insert into trust_person (identity_id, wasla_code, full_name, identity_verified)
+             select gen_random_uuid(), $1, $2, $3
+              where not exists (select 1 from wasla_code_tombstones where wasla_code = $1)
+             on conflict (wasla_code) do nothing
+             returning identity_id::text as id`,
+            [code, input.display_name, input.identity_verified],
+          );
+          const id = inserted.rows[0]?.id;
+          if (id) return { identity_id: id, wasla_code: code };
+        }
+        return null;
+      });
+      if (!result.ok || result.value === null) return err({ code: "ENROLLMENT_FAILED" as const });
+      return ok(result.value);
     },
   };
 }

@@ -24,6 +24,13 @@ describe("boot", () => {
     expect(banner).toMatch(/DEV MODE/);
     expect(banner).toMatch(/UNSAFE/);
     expect(banner).toMatch(/qr off/);
+    expect(banner).toMatch(/memory store/);
+  });
+
+  it("uses the PostgreSQL store when DATABASE_URL is set", async () => {
+    const { server, banner } = bootFromEnv({ TRUST_DEV_AUTH: "1", DATABASE_URL: "postgresql://nobody@127.0.0.1:1/none" });
+    expect(banner).toMatch(/postgres store/);
+    server.emit("close");
   });
 });
 
