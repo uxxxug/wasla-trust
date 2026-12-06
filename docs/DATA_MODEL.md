@@ -38,6 +38,10 @@
 - **التسجيلُ** (`enroll`) يولّدُ رمزاً قانونيّاً ويرفضُ أيَّ رمزٍ في `wasla_code_tombstones`.
 - الإقلاع: `src/http/boot.ts` يستعملُ هذا المخزنَ حينَ يوجدُ `DATABASE_URL`، وإلّا الذاكرة (ما زالَ وضعَ تطويرٍ وحدَه).
 
+**بطاقتي (TR-4):** تقرأُ `me` صفَّ السائلِ نفسِه (`wasla_code`، `full_name`، `identity_verified`، `qr_token_version`)
+إن لم يكن ممحوّاً ولا محظوراً من المنصّة. ويزيدُ `card.rotate_qr` العمودَ `qr_token_version` بمقدارِ 1 تحتَ قفلِ الفاعلِ نفسِه،
+ويُلحِقُ بـ`circle_consent_log` صفّاً `action = 'card.rotate_qr'` بلا `subject` ولا `circle`. لا هجرةَ جديدة: العمودُ موجودٌ منذ `0001`.
+
 **فرقٌ موثَّقٌ بين المخزنين:** عندَ `circle.delete` يصيرُ `circle_id` في `circle_consent_log` قيمةَ `null` في PostgreSQL
 (`on delete set null`)، بينما يبقى في الذاكرة. لا يظهرُ هذا في أيِّ ردٍّ (السجلُّ لا يُقرأُ عبرَ الواجهة)، فلم يُفرَض تطابقُه.
 

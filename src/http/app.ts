@@ -1,6 +1,7 @@
 /**
- * الغرض: واجهةُ الثقةِ عبرَ HTTP — خمسةُ مساراتٍ لا غير، كلُّها تمرُّ بالطبقةِ نفسِها
- *   (`readNetworkPerson` و`readNetworkOverview` و`readNetworkCircle` و`runNetworkCommand`).
+ * الغرض: واجهةُ الثقةِ عبرَ HTTP — كلُّ المساراتِ تمرُّ بالطبقةِ نفسِها (`readNetworkPerson`
+ *   و`readNetworkOverview` و`readNetworkCircle` و`runNetworkCommand` و`readMyCard`).
+ *   `GET /v1/me/card/qr.svg` الاستثناءُ الوحيدُ من JSON: صورةٌ تُبنى من الرمزِ الذي تعيدُه الطبقة.
  * الحالة: منفَّذ. المصادقةُ منفذٌ يُحقَنُ (`src/http/auth.ts`)؛ التنفيذُ الوحيدُ اليومَ تطويريٌّ
  *   (`TRUST_DEV_AUTH=1`)، وتحقّقُ جلسةِ Core هو TR-6. ومسارُ التسجيلِ التطويريِّ
  *   `POST /v1/dev/enrollments` لا يُركَّبُ إلّا إن حُقِنَ `devEnrollment`.
@@ -13,6 +14,7 @@
  */
 
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import QRCode from "qrcode";
 import {
   NETWORK_NOT_FOUND,
   isCircleId,
@@ -20,6 +22,7 @@ import {
   readNetworkCircle,
   readNetworkOverview,
   readNetworkPerson,
+  readMyCard,
   runNetworkCommand,
   type TrustNetworkDeps,
   type TrustNetworkPublicErrorCode,
@@ -148,6 +151,36 @@ export function createTrustHandler(options: TrustAppOptions): Handler {
         return;
       }
       send(response, 200, result.value);
+      return;
+    }
+
+    if ((path === "/v1/me/card" || path === "/v1/me/card/qr.svg") && request.method === "GET") {
+      const result = await readMyCard(options.deps, viewer);
+      if (!result.ok) {
+        send(response, statusOf(result.error), { code: result.error });
+        return;
+      }
+      if (path === "/v1/me/card") {
+        send(response, 200, result.value);
+        return;
+      }
+      if (result.value.qr === null) {
+        send(response, 503, { code: "WASLA_QR_UNAVAILABLE" });
+        return;
+      }
+      const svg = await QRCode.toString(result.value.qr.token, {
+        type: "svg",
+        errorCorrectionLevel: "M",
+        margin: 2,
+      });
+      response.writeHead(200, {
+        "content-type": "image/svg+xml; charset=utf-8",
+        "content-length": Buffer.byteLength(svg).toString(),
+        "cache-control": "no-store",
+        "x-content-type-options": "nosniff",
+        "content-security-policy": "default-src 'none'",
+      });
+      response.end(svg);
       return;
     }
 

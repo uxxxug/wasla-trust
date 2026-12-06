@@ -80,7 +80,9 @@ export type NetworkCommand =
       readonly policy: "all" | "important" | "none";
     }
   | { readonly command: "endorsement.give" | "endorsement.revoke"; readonly wasla_code: string }
-  | { readonly command: "endorsement.display" | "endorsement.hide"; readonly wasla_code: string };
+  | { readonly command: "endorsement.display" | "endorsement.hide"; readonly wasla_code: string }
+  /** يزيدُ `qr_token_version` فيُبطِلُ كلَّ رمزِ QR سابقٍ دونَ تغييرِ المعرّفِ العامّ (U-1). */
+  | { readonly command: "card.rotate_qr" };
 
 export type NetworkCommandName = NetworkCommand["command"];
 
@@ -113,13 +115,15 @@ export interface NetworkStoreFailure {
   readonly code: "NETWORK_STORE_FAILED";
 }
 
-/** منفذُ القاعدة: أربعُ دوالَّ، كلٌّ منها عبارةٌ واحدة. */
+/** منفذُ القاعدة: خمسُ دوالّ (`person`، `overview`، `me`، `circle`، `command`)، كلٌّ منها معاملةٌ واحدة. */
 export interface TrustNetworkStore {
   readonly person: (
     viewerId: string,
     waslaCode: string,
   ) => Promise<Result<unknown, NetworkStoreFailure>>;
   readonly overview: (viewerId: string) => Promise<Result<unknown, NetworkStoreFailure>>;
+  /** بطاقةُ السائلِ نفسِه: `{found:false}` إن لم يكن شخصاً نشطاً (مجهول، ممحوّ، محظورٌ من المنصّة). */
+  readonly me: (viewerId: string) => Promise<Result<unknown, NetworkStoreFailure>>;
   readonly circle: (
     viewerId: string,
     circleId: string,
@@ -251,6 +255,8 @@ export function parseNetworkCommand(body: unknown): NetworkCommand | "NOT_FOUND"
       if (code === "NOT_FOUND") return code;
       return { command: input.command, wasla_code: code };
     }
+    case "card.rotate_qr":
+      return exactKeys(input, ["command"]) ? { command: "card.rotate_qr" } : null;
     default:
       return null;
   }
@@ -453,4 +459,35 @@ export async function readNetworkCircle(
   if (value === null) return err("NETWORK_STORE_NOT_AVAILABLE");
   if (value.found !== true) return err("CIRCLE_NOT_FOUND");
   return ok(value.circle);
+}
+
+/** `GET /v1/me/card` — ما أعرضُه أنا: معرّفي، اسمي، حالةُ توثيقِ Core، ورمزُ QR الحاليّ إن كان التوقيعُ مفعَّلاً. */
+export interface MyCardView {
+  readonly wasla_code: string;
+  readonly display_name: string;
+  readonly identity: { readonly verified: boolean };
+  /** `null` حينَ لا سرَّ توقيعٍ مضبوط (`WASLA_QR_SECRET`): البطاقةُ تعملُ والرمزُ وحدَه معطَّل. */
+  readonly qr: { readonly token: string; readonly version: number } | null;
+}
+
+export async function readMyCard(
+  deps: TrustNetworkDeps,
+  viewerId: string,
+): Promise<Result<MyCardView, TrustNetworkPublicErrorCode>> {
+  const row = await deps.store.me(viewerId);
+  if (!row.ok) return err("NETWORK_STORE_NOT_AVAILABLE");
+  const r = record(row.value);
+  if (r === null) return err("NETWORK_STORE_NOT_AVAILABLE");
+  if (r.found !== true) return err("ACTOR_UNAVAILABLE");
+  const code = typeof r.wasla_code === "string" ? canonicalCode(r.wasla_code) : null;
+  const version = num(r.qr_token_version);
+  if (code === null || version === null || !Number.isInteger(version) || version < 1)
+    return err("NETWORK_STORE_NOT_AVAILABLE");
+  const signer = deps.signer();
+  return ok({
+    wasla_code: code,
+    display_name: typeof r.full_name === "string" ? r.full_name : "",
+    identity: { verified: r.identity_verified === true },
+    qr: signer === null ? null : { token: signer.sign({ waslaCode: code, version }), version },
+  });
 }

@@ -494,6 +494,18 @@ export function createMemoryTrustStore(options: MemoryTrustStoreOptions = {}): M
     person: async (viewerId, code) =>
       UUID.test(viewerId) ? ok(personRow(viewerId, code)) : err(FAILED),
     overview: async (viewerId) => (UUID.test(viewerId) ? ok(overviewRow(viewerId)) : err(FAILED)),
+    me: async (viewerId) => {
+      if (!UUID.test(viewerId)) return err(FAILED);
+      const p = personOf(viewerId);
+      if (!p || p.erased_at !== null || p.is_blocked) return ok({ found: false });
+      return ok({
+        found: true,
+        wasla_code: p.wasla_code,
+        full_name: p.full_name,
+        identity_verified: p.identity_verified,
+        qr_token_version: p.qr_token_version,
+      });
+    },
     circle: async (viewerId, circleId) => {
       if (!UUID.test(viewerId)) return err(FAILED);
       if (!UUID.test(circleId)) return ok({ found: false });
@@ -751,6 +763,12 @@ export function createMemoryTrustStore(options: MemoryTrustStoreOptions = {}): M
             updated_at: stamp(),
           });
           log(viewerId, command, target);
+          return outcome({ ok: true });
+        }
+
+        case "card.rotate_qr": {
+          people.set(viewerId, { ...me, qr_token_version: me.qr_token_version + 1 });
+          log(viewerId, "card.rotate_qr");
           return outcome({ ok: true });
         }
 
