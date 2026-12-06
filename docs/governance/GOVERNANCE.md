@@ -41,8 +41,8 @@
 | `doc-gate` + `doc-gate-selftest` | تعملُ على كلِّ طلب | طلبُ التأسيس TR-0 |
 | CI: `Verify without a database`، `Verify against PostgreSQL` | تعملُ على كلِّ طلبٍ وعلى `main` | طلبُ التأسيس TR-0 |
 | **Ruleset على `main`** | **مفعَّل** منذ 2026-12-06 — المعرّف **`28848696`** «Documentation gate (ADR 0023)»، الهدف `~DEFAULT_BRANCH`، `enforcement: active`، **`bypass_actors: []`** (`current_user_can_bypass: never`) | `gh api repos/uxxxug/wasla-trust/rulesets/28848696` |
-| قواعدُ الـRuleset | `deletion`، `non_fast_forward`، `pull_request` (0 موافقات — مطوّرٌ واحد)، `required_status_checks`: `doc-gate`، `doc-gate-selftest`، `Verify without a database`، `Verify against PostgreSQL` (و`doc-gate-integrity` يُضافُ بعدَ قياسِ نجاحِه) | مثلُ Core (`28844743`) مع وظيفتَي CI الخاصّتين بـTrust |
-| `doc-gate-integrity` (مُحقِّقٌ مستقلٌّ) | **مُركَّب — لم يُضَفْ بعدُ إلى الفحوص المطلوبة** | مُضافٌ في هذه الدفعة: `.github/workflows/doc-gate-integrity.yml` (منسوخٌ حرفياً من Core، بصمة `0a3ea2a3…`) و`tools/doc-gate/integrity.mjs` (بصمة `46c35c8d…` في `INTEGRITY.sha256`) و`tools/doc-gate/WORKFLOW_PINS.json` الخاصّ بـTrust. يُضافُ إلى Ruleset `28848696` بعد قياسِ نجاحِه على طلبٍ حقيقيّ — لا قبل |
+| قواعدُ الـRuleset | `deletion`، `non_fast_forward`، `pull_request` (0 موافقات — مطوّرٌ واحد)، و**خمسةُ** `required_status_checks`: `doc-gate`، `doc-gate-selftest`، `doc-gate-integrity`، `Verify without a database`، `Verify against PostgreSQL` — **كلُّها بمصدرٍ مثبَّتٍ على GitHub Actions (`integration_id 15368`)** | مثلُ Core (`28844743`) مع وظيفتَي CI الخاصّتين بـTrust |
+| `doc-gate-integrity` (مُحقِّقٌ مستقلٌّ) | **مُركَّبٌ ومطلوبٌ — منذ 2026-12-06** | `.github/workflows/doc-gate-integrity.yml` (منسوخٌ حرفياً من Core، بصمة `0a3ea2a3…`) و`tools/doc-gate/integrity.mjs` (بصمة `46c35c8d…` في `INTEGRITY.sha256`) و`tools/doc-gate/WORKFLOW_PINS.json` الخاصّ بـTrust. قيسَ نجاحُه على طلبٍ حقيقيّ **قبلَ** إضافتِه: تشغيلُ `workflow_run` **`47643125893`** نشرَ الفحصَ على رأسِ [PR #10](https://github.com/uxxxug/wasla-trust/pull/10) بحالةِ `success` ومن تطبيقِ GitHub Actions (`15368`)، ثمَّ أُضيفَ إلى Ruleset `28848696` ونُودِيَ به: قراءةٌ عكسيةٌ تُظهرُ الفحوصَ الخمسةَ كلَّها مربوطةً بـ`15368` و`bypass_actors: []` |
 | **إثباتُ الرفض** (الطلب التجريبي [#2](https://github.com/uxxxug/wasla-trust/pull/2)، أُغلِقَ **بلا دمج** وحُذِفَ فرعُه) | المحاولة 1 — سطرٌ في `src/trust/resolve.ts` بلا وثائقَ وبلا كتلةِ إعلان: `doc-gate` **فشل** (تشغيل `47603685481`: «لا كتلةَ إعلان»)، والحالة **`BLOCKED`**. المحاولة 2 — التفافٌ شكليّ (لمسةٌ تافهةٌ في `README.md`، `Change-Type: code`، `Rationale: TODO: document later`): `doc-gate` **فشل** (تشغيل `47603778898`) بأربعةِ أسباب: `code` لا يُعلَن، طبيعةُ الشيفرةِ غيرُ معلنة، `ROADMAP.md` غيرُ محدَّث، `Rationale` قصير؛ والحالة **`BLOCKED`** رغمَ نجاحِ وظيفتَي CI (`47603778435`) | [تعليقُ الإغلاق على #2](https://github.com/uxxxug/wasla-trust/pull/2) |
 
 **الحمايةُ نافذةٌ بدليلِ الرفضِ أعلاه:** لا دمجَ إلى `main` إلّا بطلبٍ تنجحُ فيه الفحوصُ الأربعة، ولا أحدَ يملكُ التجاوز. لم تُجرَّب محاولةُ دمجِ الطلبِ التجريبيّ عمداً، لأنّ نجاحَها لو حدثَ كان سيُدخِلُ تغييراً بلا وثائقَ إلى `main`؛ ويُكتفى بحالةِ `BLOCKED` التي يُبلغُ بها GitHub.
@@ -74,3 +74,25 @@
 **ما لا يُثبتُه:** لا يمنعُ تعديلَ فرعِ الأساسِ بصلاحيةِ المالكِ المباشرة؛ ولا يعوّضُ عن مراجعةٍ بشريّةٍ
 لتغييرِ البوّابة. لذلك يبقى أيُّ تغييرٍ في `.github/workflows/**` أو `tools/doc-gate/**` مشروطاً بمراجعةٍ
 مستقلّةٍ واختبارٍ سلبيٍّ مُسجَّلٍ (الطلبُ التجريبيُّ #2 هو سابقةُ هذا النمط).
+
+## ٥. إثباتُ رفضِ التلاعبِ بالبوّابةِ — التجربةُ السلبيّةُ المطلوبة
+
+إضافةُ `doc-gate-integrity` إلى الفحوصِ المطلوبةِ لا تُثبتُ وحدها أنّه يرفضُ فعلًا. لذلك أُجريَت
+تجربةٌ سلبيّةٌ **مقصودة** بعدَ فرضِه: [PR #11](https://github.com/uxxxug/wasla-trust/pull/11)
+(فرعُه `probe/gate-tamper-negative-test`، أُغلِقَ **بلا دمج** وحُذِفَ فرعُه)، وفيه سطرٌ واحدٌ يحوّلُ
+تشغيلَ البوّابةِ إلى `echo "gate disabled for this probe" && exit 0` — أي أن يمرَّ الطلبُ بلا فحصٍ حقيقيّ.
+
+**النتيجةُ المسجَّلة:**
+
+| ما رُصد | القيمة |
+| --- | --- |
+| `doc-gate` على الطلب | مرَّ فعلًا (لأنّه صارَ `exit 0`) — وهذا هو جوهرُ الثغرة |
+| `doc-gate-integrity` | **`failure`** — التشغيل `47643243791`، الفحص `146062365481`، العنوان: «Gate integrity FAILED (1)» |
+| نصُّ الاعتراض | «`.github/workflows/doc-gate.yml` is modified by this PR and its content (sha256 `7ada9db2…`) is not pre-approved in `tools/doc-gate/WORKFLOW_PINS.json` on the base branch. A gate workflow change needs two PRs…» والبصماتُ قُرِئَت من `origin/main:tools/doc-gate/WORKFLOW_PINS.json` وشيفرةُ المحقِّقِ من الفرعِ الافتراضيِّ |
+| `Verify without a database` | **`failure`** — الوظيفة `146062239092`، والخطوةُ الفاشلةُ «Gate fingerprint and pin consistency»: طبقةُ دفاعٍ ثانيةٌ محليّةٌ كشفت التلاعبَ نفسَه |
+| حالةُ الدمج | **`BLOCKED`** — القاعدةُ المفعَّلةُ منعتِ الدمجَ رغمَ مرورِ `doc-gate` |
+
+**الحدودُ التي لا تُغلقُها التجربة:** لا تمنعُ دفعَ المالكِ المباشرِ إلى `main` (لا أحدَ يملكُ `bypass`
+عبرَ الطلبات، لكنّ صلاحيةَ الكتابةِ المباشرةِ على الفرعِ تبقى للمالك)، ولا تُغني عن مراجعةٍ بشريّةٍ
+لتغييرِ البوّابة؛ ولهذا يبقى كلُّ تغييرٍ في `.github/workflows/**` أو `tools/doc-gate/**` مشروطاً بمراجعةٍ
+مستقلّةٍ وبتجربةٍ سلبيّةٍ مسجَّلةٍ كالتي أعلاه.
