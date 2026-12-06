@@ -33,7 +33,7 @@ npm test                                        # بلا قاعدة: اختبا�
 DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:5432/trust \
 TRUST_REQUIRE_DATABASE=1 npm test               # مع قاعدة: لا تخطّي
 node scripts/db-migrate.mjs up && node scripts/db-migrate.mjs status
-node --test tools/doc-gate/                     # اختباراتُ بوّابةِ التوثيق
+node --test tools/doc-gate/                     # 57 اختباراً: المحرّك + المحقِّق المستقلّ + اتّساق البصمات
 ```
 
 ## ٣. قاعدةُ التخطّي

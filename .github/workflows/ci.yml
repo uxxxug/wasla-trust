@@ -37,6 +37,8 @@ jobs:
         run: npm run build
       - name: Tests (memory store, HTTP, domain)
         run: npm test
+      - name: Gate fingerprint and pin consistency
+        run: node --test tools/doc-gate/
       - name: Production dependency audit
         run: npm audit --omit=dev --audit-level=high
       - name: Secret scan
