@@ -726,6 +726,15 @@ export function createPgTrustStore(pool: PgPool, options: PgTrustStoreOptions = 
         return { ok: true };
       }
 
+      case "card.rotate_qr": {
+        await c.query(
+          "update trust_person set qr_token_version = qr_token_version + 1 where identity_id = $1::uuid",
+          [viewerId],
+        );
+        await log(c, at, viewerId, "card.rotate_qr");
+        return { ok: true };
+      }
+
       default:
         return no("INVALID");
     }
@@ -736,6 +745,23 @@ export function createPgTrustStore(pool: PgPool, options: PgTrustStoreOptions = 
       UUID.test(viewerId) ? tx("read", null, (c, at) => personRow(c, viewerId, code, at)) : err(FAILED),
     overview: async (viewerId) =>
       UUID.test(viewerId) ? tx("read", null, (c, at) => overviewRow(c, viewerId, at)) : err(FAILED),
+    me: async (viewerId) => {
+      if (!UUID.test(viewerId)) return err(FAILED);
+      return tx("read", null, async (c) => {
+        const { rows } = await c.query<{
+          wasla_code: string;
+          full_name: string;
+          identity_verified: boolean;
+          qr_token_version: number;
+        }>(
+          `select wasla_code, full_name, identity_verified, qr_token_version from trust_person
+            where identity_id = $1::uuid and erased_at is null and not is_blocked`,
+          [viewerId],
+        );
+        const p = rows[0];
+        return p === undefined ? { found: false } : { found: true, ...p };
+      });
+    },
     circle: async (viewerId, circleId) => {
       if (!UUID.test(viewerId)) return err(FAILED);
       if (!UUID.test(circleId)) return ok({ found: false });

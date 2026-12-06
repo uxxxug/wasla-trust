@@ -21,6 +21,8 @@
 | `POST /v1/network/people` | بطاقةُ ثقةِ شخص («من هذا؟»، U-2) — الشكلُ في §٤ | `{wasla_code}` أو `{qr_token}` | `200` بطاقة · `200 {found:false}` · `503 WASLA_QR_UNAVAILABLE` (لا سرَّ توقيع) · `503 NETWORK_STORE_NOT_AVAILABLE` |
 | `GET /v1/network/overview` | نظرتي: علاقاتي ودوائري ودعواتي الواردة وتزكياتي المعطاةُ والمستلَمة وحدودي | — | `200` · `503` |
 | `GET /v1/network/circles/:circle_id` | دائرةٌ أملكُها أو أنا عضوٌ نشطٌ فيها | — | `200` · `404 CIRCLE_NOT_FOUND` |
+| `GET /v1/me/card` | **بطاقتي** (U-1، TR-4): `{wasla_code, display_name, identity:{verified}, qr:{token, version} \| null}`. يكونُ `qr` قيمةَ `null` حينَ لا سرَّ توقيع، والبطاقةُ تعملُ مع ذلك | — | `200` · `401` · `409 ACTOR_UNAVAILABLE` (السائلُ ليسَ شخصاً نشطاً) · `503` |
+| `GET /v1/me/card/qr.svg` | رمزُ QR الحاليُّ صورةَ SVG للعرضِ أو الطباعة. هذا المسارُ الوحيدُ الذي لا يعيدُ JSON في النجاح، ورؤوسُه `image/svg+xml` و`nosniff` و`content-security-policy: default-src 'none'` و`no-store` | — | `200` SVG · `401` · `409 ACTOR_UNAVAILABLE` · `503 WASLA_QR_UNAVAILABLE` |
 | `POST /v1/network/commands` | أمرٌ واحد من القائمةِ المغلقة | انظر §٣ | `200 {ok:true, level?, circle_id?}` · `200 {found:false}` · `400` · `409 <reason>` |
 
 ## ٣. الأوامر (`POST /v1/network/commands`)
@@ -37,6 +39,7 @@
 | `circle.notification_policy` | `circle_id`, `policy` ∈ `all·important·none` | للعضوِ النشط |
 | `endorsement.give` / `endorsement.revoke` | `wasla_code` | يتطلّبُ `CIRCLE_MEMBER` على الأقلّ |
 | `endorsement.display` / `endorsement.hide` | `wasla_code` (المزكّي) | موافقةُ صاحبِ الملفّ |
+| `card.rotate_qr` | لا حقول (`{command}` وحدَه؛ أيُّ مفتاحٍ زائدٍ `400`) | منذ TR-4: يزيدُ `qr_token_version` فيصيرُ كلُّ رمزٍ سابقٍ `{found:false}` عندَ المسح، ويبقى `wasla_code` كما هو. يعيدُ `{ok:true}` |
 
 أسبابُ `409` قائمةٌ مغلقة: `SELF`، `INVALID`، `ACTOR_UNAVAILABLE`، `CIRCLE_NOT_FOUND`، `CIRCLE_LIMIT`، `MEMBER_LIMIT`،
 `DAILY_INVITE_LIMIT`، `NOT_ELIGIBLE`، `ALREADY_MEMBER`، `ALREADY_INVITED`، `NOT_A_MEMBER`، `ENDORSEMENT_NOT_FOUND`
@@ -73,6 +76,5 @@
 
 | المسار المقترَح | القصّة | الدفعة |
 | --- | --- | --- |
-| `GET /v1/me/card` | بطاقتي ورمزُ QR الموقَّع | TR-4 |
-| `GET /` | صفحةُ الويبِ الدنيا | TR-4 |
+| `GET /` | صفحةُ الويبِ الدنيا | TR-4 (الجزءُ الثاني) |
 | `GET /v1/me/export` | تصديرُ بياناتي | TR-5 |

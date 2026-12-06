@@ -6,6 +6,8 @@
 | --- | --- | --- |
 | المجال (WSL، WQ1، المتّجهاتُ المشتركةُ مع Core) | `tests/wasla-code.test.ts` | لا |
 | القواعد (المستويات، الحدود، No Block Oracle، التزكيات) — **مجموعةُ مطابقة** | `tests/conformance/trust-levels.test.ts`، `tests/conformance/trust-commands.test.ts` | تُشغَّلُ على الذاكرةِ دائماً، وعلى PostgreSQL حينَ توجدُ القاعدة |
+| بطاقتي ورمزُ QR: الإصدار، المسحُ من شخصٍ آخر، التدويرُ يُبطِلُ القديم، وضعُ «بلا توقيع»، والسائلُ غيرُ النشط | `tests/conformance/card.test.ts` | على المخزنين |
+| بطاقتي عبرَ HTTP: `401`، الرؤوس، SVG بلا `<script`، التدويرُ عبرَ الأوامر، `503` بلا سرّ، `409` | `tests/card-http.test.ts` | لا |
 | التسابق: حدودُ الحصصِ تحتَ أوامرَ متزامنة (30 إنشاءً → 20، 25 دعوةً → 20) | `tests/conformance/concurrency.test.ts` | كذلك |
 | HTTP (الحالاتُ والأشكال) | `tests/http.test.ts` | لا |
 | الإقلاعُ والمصادقةُ التطويريّة (S-1) | `tests/boot.test.ts` | لا |

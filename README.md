@@ -43,7 +43,7 @@ curl -XPOST localhost:8090/v1/dev/enrollments -H 'content-type: application/json
 | قواعدُ الشبكة (المستويات، الحدود، No Block Oracle، التزكيات) | منفَّذةٌ في مخزنِ الذاكرةِ ومختبَرة |
 | مخزنُ PostgreSQL | عاملٌ (TR-3): معاملةٌ لكلِّ أمر وقفلٌ استشاريٌّ للحصص؛ مجموعةُ المطابقةِ نفسُها خضراءُ على الذاكرة وPostgreSQL؛ يُستعمَلُ حينَ يوجدُ `DATABASE_URL` |
 | HTTP | خمسةُ مسارات + تسجيلٌ تطويريّ؛ البطاقةُ محايدةٌ بلا مفرداتِ Move؛ المصادقةُ تطويريّةٌ ولا يُقلِعُ الخادمُ بدونِ `TRUST_DEV_AUTH=1` (TR-2) |
-| البطاقةُ وصفحةُ الويب | لم تُبنيا (TR-4) |
+| بطاقتي ورمزُ QR | `GET /v1/me/card` و`GET /v1/me/card/qr.svg` و`card.rotate_qr` على المخزنين (TR-4)؛ **صفحةُ الويبِ لم تُبنَ بعد** (الجزءُ الثاني من TR-4) |
 | CI وبوّابةُ التوثيق | `Verify without a database`، `Verify against PostgreSQL`، `doc-gate`، `doc-gate-selftest` |
 
 ## مبادئُ الكود
