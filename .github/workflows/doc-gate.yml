@@ -1,0 +1,87 @@
+# Documentation gate — the Wasla governing rule:
+#   "No change is pushed or merged without the documentation it affects, in the same change."
+# Canonical policy: uxxxug/wasla-core · docs/governance/DOCUMENTATION_RULE.md
+# How it works / how to extend: tools/doc-gate/README.md
+#
+# Design (identical in wasla-core, wasla-market, wasla-move-pro):
+#   * runs on pull_request with read-only permissions and no secrets. pull_request_target is not
+#     used: GitHub blocks it by default in public repositories since 2026-12-02, and Market's
+#     workflow supply-chain guard forbids it outright;
+#   * the ENGINE and POLICY are read from the BASE branch (git show origin/<base>:…), never from
+#     the PR, so a PR that edits tools/doc-gate/ cannot weaken the gate that judges it;
+#   * the required check in the default-branch ruleset is this job's name: `doc-gate`.
+# Residual risk (stated in tools/doc-gate/README.md §٤): a PR that edits THIS workflow file runs its
+# own edited copy. Such a PR is classified `gates` and the edit is visible in review.
+name: doc-gate
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited, labeled, unlabeled, ready_for_review]
+
+permissions:
+  contents: read
+  pull-requests: read
+  issues: read
+
+concurrency:
+  group: doc-gate-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  doc-gate:
+    name: doc-gate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Load engine and policy from the base branch
+        env:
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+        run: |
+          git fetch --no-tags origin "+refs/heads/${BASE_REF}:refs/remotes/origin/${BASE_REF}"
+          mkdir -p "$RUNNER_TEMP/dg"
+          if git cat-file -e "origin/${BASE_REF}:tools/doc-gate/doc-gate.mjs" 2>/dev/null; then
+            git show "origin/${BASE_REF}:tools/doc-gate/doc-gate.mjs" > "$RUNNER_TEMP/dg/doc-gate.mjs"
+            git show "origin/${BASE_REF}:tools/doc-gate/policy.json"  > "$RUNNER_TEMP/dg/policy.json"
+            echo "engine: base (${BASE_REF})"
+          elif git diff --name-only --diff-filter=A "origin/${BASE_REF}...HEAD" | grep -qx 'tools/doc-gate/doc-gate.mjs'; then
+            # Bootstrap only: the base has no gate yet and this PR introduces it.
+            echo "::notice::Bootstrap — the base branch has no doc-gate; using the engine this PR introduces."
+            cp tools/doc-gate/doc-gate.mjs tools/doc-gate/policy.json "$RUNNER_TEMP/dg/"
+          else
+            echo "::error::Base branch has no tools/doc-gate and this PR does not introduce it — fail-closed."
+            exit 1
+          fi
+
+      - name: Enforce documentation in the same change
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node "$RUNNER_TEMP/dg/doc-gate.mjs" --policy "$RUNNER_TEMP/dg/policy.json" --head "${{ github.event.pull_request.head.sha }}"
+
+  doc-gate-selftest:
+    name: doc-gate-selftest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Gate self-tests (engine + this repository's policy examples)
+        run: node --test tools/doc-gate/
+      - name: Engine is the canonical one (byte-identical across Wasla repositories)
+        run: |
+          expected="$(cut -d' ' -f1 tools/doc-gate/ENGINE.sha256)"
+          actual="$(sha256sum tools/doc-gate/doc-gate.mjs | cut -d' ' -f1)"
+          test "$expected" = "$actual" || { echo "::error::tools/doc-gate/doc-gate.mjs differs from ENGINE.sha256 — sync it from wasla-core, do not fork it."; exit 1; }

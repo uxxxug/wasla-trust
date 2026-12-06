@@ -1,0 +1,354 @@
+{
+  "engineVersion": "1.0.0",
+  "repository": "uxxxug/wasla-trust",
+  "documentation": [
+    "**/*.md"
+  ],
+  "notDocumentation": [],
+  "ignore": [],
+  "minimumWords": 8,
+  "rationaleMinimumWords": 6,
+  "defaultCategory": "code",
+  "ledger": {
+    "label": "سجل التنفيذ (ROADMAP.md في Trust)",
+    "paths": [
+      "ROADMAP.md"
+    ],
+    "skipWhenExempt": false
+  },
+  "exemption": {
+    "minimumWords": 12,
+    "maxFiles": 10,
+    "maxLines": 300
+  },
+  "override": {
+    "label": "doc-gate-override",
+    "approvers": [
+      "uxxxug"
+    ],
+    "ledger": "docs/governance/DOC_GATE_OVERRIDES.md"
+  },
+  "categories": [
+    {
+      "id": "contract-api",
+      "title": "تغيير واجهة أو عقد HTTP",
+      "paths": [
+        "contracts/**",
+        "src/http/app.ts",
+        "src/http/routes/**"
+      ],
+      "requires": [
+        {
+          "label": "وثيقة واجهة HTTP",
+          "paths": [
+            "docs/API.md"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "contract-event",
+      "title": "تغيير حدث يستهلكه Trust أو يُصدره",
+      "paths": [
+        "src/events/**"
+      ],
+      "requires": [
+        {
+          "label": "سجل أحداث Trust (المقترحة والمسجّلة في كتالوج Core)",
+          "paths": [
+            "docs/EVENTS.md"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "data-migration",
+      "title": "تغيير بيانات أو migrations",
+      "paths": [
+        "migrations/**",
+        "src/trust/store/pg*.ts",
+        "src/trust/store/db.ts",
+        "scripts/db-*.mjs"
+      ],
+      "requires": [
+        {
+          "label": "نموذج البيانات وملكيتها",
+          "paths": [
+            "docs/DATA_MODEL.md"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "security",
+      "title": "تغيير أمان أو مصادقة أو توقيع",
+      "paths": [
+        "src/http/auth*",
+        "src/trust/qr.ts",
+        "src/domain/qr-token.ts"
+      ],
+      "resolvesTo": [
+        "security",
+        "internal"
+      ],
+      "requires": [
+        {
+          "label": "نموذج الأمان والتهديدات",
+          "paths": [
+            "docs/SECURITY.md",
+            "docs/adr/*.md"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "architecture",
+      "title": "تغيير بنية أو ملكية أو حدود مع Core",
+      "paths": [
+        "src/http/main.ts",
+        "src/trust/ports.ts",
+        "src/*/index.ts"
+      ],
+      "resolvesTo": [
+        "architecture",
+        "product-behavior",
+        "internal"
+      ],
+      "requires": [
+        {
+          "label": "البنية والحدود أو ADR",
+          "paths": [
+            "docs/ARCHITECTURE.md",
+            "docs/adr/*.md"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "ops-deploy",
+      "title": "تغيير تشغيل ونشر",
+      "paths": [
+        "deploy/**",
+        "Dockerfile",
+        "docker-compose*.yml"
+      ],
+      "requires": [
+        {
+          "label": "دليل التشغيل",
+          "paths": [
+            "docs/OPERATIONS.md",
+            "deploy/**/*.md"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "dependencies",
+      "title": "تغيير اعتماديات",
+      "paths": [
+        "package.json",
+        "package-lock.json"
+      ],
+      "resolvesTo": [
+        "dependencies",
+        "gates",
+        "ops-deploy"
+      ],
+      "requires": []
+    },
+    {
+      "id": "gates",
+      "title": "تغيير اختبارات أو بوابات CI",
+      "paths": [
+        ".github/**",
+        "scripts/check-*.mjs",
+        "tools/**",
+        "vitest.config.ts",
+        "tsconfig*.json"
+      ],
+      "requires": [
+        {
+          "label": "وثائق البوابات أو سياسة الاختبار",
+          "paths": [
+            "tools/doc-gate/README.md",
+            "docs/governance/*.md",
+            "docs/TESTING.md"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "tests",
+      "title": "إضافة أو تعديل اختبارات",
+      "paths": [
+        "tests/**",
+        "src/**/*.test.ts"
+      ],
+      "resolvesTo": [
+        "tests",
+        "product-behavior",
+        "contract-api",
+        "contract-event",
+        "security",
+        "data-migration",
+        "internal"
+      ],
+      "exemptable": true,
+      "requires": [
+        {
+          "label": "سياسة الاختبار",
+          "paths": [
+            "docs/TESTING.md",
+            "docs/governance/*.md"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "code",
+      "title": "شيفرة تنفيذية (يجب إعلان طبيعتها)",
+      "paths": [
+        "src/**",
+        "scripts/**",
+        "web/**"
+      ],
+      "resolvesTo": [
+        "product-behavior",
+        "contract-api",
+        "contract-event",
+        "security",
+        "architecture",
+        "data-migration",
+        "ops-deploy",
+        "gates",
+        "internal"
+      ],
+      "declarable": false
+    },
+    {
+      "id": "product-behavior",
+      "title": "تغيير سلوك منتج أو قدرة",
+      "requires": [
+        {
+          "label": "وثيقة القدرة أو المنتج",
+          "paths": [
+            "docs/*.md",
+            "docs/product/*.md"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "internal",
+      "title": "إصلاح داخلي لا يغيّر السلوك أو العقود",
+      "exemptable": true,
+      "requiresExemption": true,
+      "requires": []
+    }
+  ],
+  "examples": [
+    {
+      "name": "migration + DATA_MODEL + ROADMAP → pass",
+      "expect": "pass",
+      "base": {
+        "docs/DATA_MODEL.md": "# D\n"
+      },
+      "change": {
+        "migrations/0002_x.sql": "select 1;",
+        "docs/DATA_MODEL.md": {
+          "append": "يشرح هذا الإدخال أثر التغيير على نموذج البيانات وملكيتها وطريقة التحقق منه بالتفصيل."
+        },
+        "ROADMAP.md": {
+          "append": "- يشرح هذا الإدخال أثر التغيير على سلوك النظام وعقوده وطريقة التحقق منه بالتفصيل."
+        }
+      },
+      "declaration": {
+        "types": [
+          "data-migration"
+        ],
+        "docs": [
+          "docs/DATA_MODEL.md",
+          "ROADMAP.md"
+        ]
+      }
+    },
+    {
+      "name": "migration with only ROADMAP updated → fail",
+      "expect": "fail",
+      "match": "نموذج البيانات",
+      "change": {
+        "migrations/0002_x.sql": "select 1;",
+        "ROADMAP.md": {
+          "append": "- يشرح هذا الإدخال أثر التغيير على سلوك النظام وعقوده وطريقة التحقق منه بالتفصيل."
+        }
+      },
+      "declaration": {
+        "types": [
+          "data-migration"
+        ],
+        "docs": [
+          "ROADMAP.md"
+        ]
+      }
+    },
+    {
+      "name": "src change declared internal with exemption still needs ROADMAP → fail",
+      "expect": "fail",
+      "match": "ROADMAP",
+      "change": {
+        "src/trust/x.ts": "export {}"
+      },
+      "declaration": {
+        "types": [
+          "internal"
+        ],
+        "exempt": "Renames a private helper inside the trust store; no exported symbol, route, event, schema or behaviour changes."
+      }
+    },
+    {
+      "name": "QR signer change declared as product-behavior only → fail",
+      "expect": "fail",
+      "match": "security",
+      "base": {
+        "docs/MVP.md": "# M\n"
+      },
+      "change": {
+        "src/trust/qr.ts": "export {}",
+        "docs/MVP.md": {
+          "append": "يشرح هذا الإدخال أثر التغيير على سلوك النظام وعقوده وطريقة التحقق منه بالتفصيل."
+        },
+        "ROADMAP.md": {
+          "append": "- يشرح هذا الإدخال أثر التغيير على سلوك النظام وعقوده وطريقة التحقق منه بالتفصيل."
+        }
+      },
+      "declaration": {
+        "types": [
+          "product-behavior"
+        ],
+        "docs": [
+          "docs/MVP.md",
+          "ROADMAP.md"
+        ]
+      }
+    },
+    {
+      "name": "HTTP route change without docs/API.md → fail",
+      "expect": "fail",
+      "match": "HTTP",
+      "change": {
+        "src/http/app.ts": "export {}",
+        "ROADMAP.md": {
+          "append": "- يشرح هذا الإدخال أثر التغيير على سلوك النظام وعقوده وطريقة التحقق منه بالتفصيل."
+        }
+      },
+      "declaration": {
+        "types": [
+          "contract-api"
+        ],
+        "docs": [
+          "ROADMAP.md"
+        ]
+      }
+    }
+  ]
+}
