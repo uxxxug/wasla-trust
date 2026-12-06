@@ -12,7 +12,7 @@
 | البناء | `npm run build` | ناجح (`dist/http/{app,main}.js`) |
 | الاختبارات | `npx vitest run` | **33 ناجحة / 0 فاشلة** في 4 ملفّات (`trust-commands` 14، `trust-levels` 7، `http` 7، `wasla-code` 5) |
 | اعتمادياتُ الإنتاج | `npm audit --omit=dev` | **0 ثغرات** (الاعتماديّةُ الوحيدةُ `pg`) |
-| اعتمادياتُ التطوير | `npm audit` | **6 ثغرات** (2 حرجة، 1 عالية، 3 متوسّطة) كلُّها في سلسلةِ `vitest@2.1.9` (`tinypool`، `esbuild`، `@vitest/mocker`…)؛ لا تدخلُ وقتَ التشغيل؛ تُعالَجُ بترقيةِ `vitest` في الدفعة TR-2 |
+| اعتمادياتُ التطوير | `npm audit` | **6 ثغرات** (2 حرجة، 1 عالية، 3 متوسّطة) كلُّها في سلسلةِ `vitest@2.1.9` (`tinypool`، `esbuild`، `@vitest/mocker`…)؛ لا تدخلُ وقتَ التشغيل؛ عُولِجَت في TR-1 بترقيةِ `vitest` إلى `4.1.12` (`npm audit` = 0) |
 | المخطّطُ على PostgreSQL 18 | `node scripts/db-migrate.mjs up` | `0001_trust_schema.sql` يُطبَّقُ نظيفاً وينشئُ 8 جداول |
 | مخزنُ PostgreSQL | `select network_person(...)` على المخطّطِ المطبَّق | **`ERROR: function network_person(uuid, unknown) does not exist`** |
 
