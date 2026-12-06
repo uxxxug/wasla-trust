@@ -11,6 +11,8 @@
 
 ## ٢. التشغيل
 
+المشغّل: **`vitest@4.1.12`** (منذ TR-1؛ يدعمُ Node 20 الذي يستخدمُه CI؛ `vitest@5` يتطلّبُ Node ≥ 22.12 فلم يُعتمَد بعد).
+
 ```bash
 npm ci
 npm run typecheck

@@ -40,6 +40,8 @@
 | --- | --- | --- |
 | `doc-gate` + `doc-gate-selftest` | تعملُ على كلِّ طلب | طلبُ التأسيس TR-0 |
 | CI: `Verify without a database`، `Verify against PostgreSQL` | تعملُ على كلِّ طلبٍ وعلى `main` | طلبُ التأسيس TR-0 |
-| **Ruleset على `main`** | **غيرُ مفعَّلٍ بعد** — يُنشأُ بعدَ دمجِ طلبِ التأسيسِ أخضر، ثمَّ يُثبَتُ بطلبٍ تجريبيٍّ يُرفَضُ ويُغلَقُ بلا دمج (TR-1) | يُسجَّلُ هنا مع رقمِ الـRuleset ورقمِ التشغيل |
+| **Ruleset على `main`** | **مفعَّل** منذ 2026-12-06 — المعرّف **`28848696`** «Documentation gate (ADR 0023)»، الهدف `~DEFAULT_BRANCH`، `enforcement: active`، **`bypass_actors: []`** (`current_user_can_bypass: never`) | `gh api repos/uxxxug/wasla-trust/rulesets/28848696` |
+| قواعدُ الـRuleset | `deletion`، `non_fast_forward`، `pull_request` (0 موافقات — مطوّرٌ واحد)، `required_status_checks`: `doc-gate`، `doc-gate-selftest`، `Verify without a database`، `Verify against PostgreSQL` | مثلُ Core (`28844743`) مع وظيفتَي CI الخاصّتين بـTrust |
+| **إثباتُ الرفض** (الطلب التجريبي [#2](https://github.com/uxxxug/wasla-trust/pull/2)، أُغلِقَ **بلا دمج** وحُذِفَ فرعُه) | المحاولة 1 — سطرٌ في `src/trust/resolve.ts` بلا وثائقَ وبلا كتلةِ إعلان: `doc-gate` **فشل** (تشغيل `47603685481`: «لا كتلةَ إعلان»)، والحالة **`BLOCKED`**. المحاولة 2 — التفافٌ شكليّ (لمسةٌ تافهةٌ في `README.md`، `Change-Type: code`، `Rationale: TODO: document later`): `doc-gate` **فشل** (تشغيل `47603778898`) بأربعةِ أسباب: `code` لا يُعلَن، طبيعةُ الشيفرةِ غيرُ معلنة، `ROADMAP.md` غيرُ محدَّث، `Rationale` قصير؛ والحالة **`BLOCKED`** رغمَ نجاحِ وظيفتَي CI (`47603778435`) | [تعليقُ الإغلاق على #2](https://github.com/uxxxug/wasla-trust/pull/2) |
 
-**لا يُدّعى أنّ الحمايةَ نافذةٌ قبلَ أن يُسجَّلَ هنا دليلُ التحقّقِ منها.**
+**الحمايةُ نافذةٌ بدليلِ الرفضِ أعلاه:** لا دمجَ إلى `main` إلّا بطلبٍ تنجحُ فيه الفحوصُ الأربعة، ولا أحدَ يملكُ التجاوز. لم تُجرَّب محاولةُ دمجِ الطلبِ التجريبيّ عمداً، لأنّ نجاحَها لو حدثَ كان سيُدخِلُ تغييراً بلا وثائقَ إلى `main`؛ ويُكتفى بحالةِ `BLOCKED` التي يُبلغُ بها GitHub.
