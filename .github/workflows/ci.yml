@@ -1,0 +1,84 @@
+# CI لـ Wasla Trust — وظيفتان بالاسمين نفسيهما في wasla-core، وكلتاهما فحصٌ مطلوبٌ في الـRuleset.
+#   * «Verify without a database»: يثبتُ أنّ المستودعَ مكتفٍ بذاته (المخزنُ في الذاكرة) — typecheck + كلُّ الاختبارات.
+#   * «Verify against PostgreSQL»: يطبّقُ migrations/ على PostgreSQL حقيقيّ ويشغّلُ الاختباراتِ نفسَها
+#     مع TRUST_REQUIRE_DATABASE=1، فيصيرُ تخطّي اختبارِ القاعدةِ فشلاً لا نجاحاً صامتاً.
+# لا أسرار، لا نشر، صلاحياتُ قراءةٍ فقط. سياسةُ الاختبار: docs/TESTING.md
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Verify without a database
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Install
+        run: npm ci --no-audit --no-fund
+      - name: Typecheck
+        run: npm run typecheck
+      - name: Build
+        run: npm run build
+      - name: Tests (memory store, HTTP, domain)
+        run: npm test
+      - name: Production dependency audit
+        run: npm audit --omit=dev --audit-level=high
+      - name: Secret scan
+        run: |
+          if git grep -nIE '(-----BEGIN [A-Z ]*PRIVATE KEY-----|sk_live_[A-Za-z0-9]{8,}|ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})' -- . ':!.github/workflows/ci.yml'; then
+            echo "Potential secret committed"; exit 1
+          fi
+          echo "No secret patterns found."
+
+  database:
+    name: Verify against PostgreSQL
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: trust
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/trust
+      TRUST_REQUIRE_DATABASE: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Install
+        run: npm ci --no-audit --no-fund
+      - name: Apply migrations
+        run: node scripts/db-migrate.mjs up
+      - name: Migration status
+        run: node scripts/db-migrate.mjs status
+      - name: Tests (including PostgreSQL)
+        run: npm test
