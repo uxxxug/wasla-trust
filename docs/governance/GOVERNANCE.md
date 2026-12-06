@@ -9,7 +9,7 @@
 | العنصر | المصدر | ملاحظة |
 | --- | --- | --- |
 | `tools/doc-gate/doc-gate.mjs` | منسوخٌ **حرفياً** من `wasla-core@2a26106` | `sha256 = 64ded7582f437a74ee8848ba4990bf4d1ca4799656dea55779cb5a14b308f59b` (`ENGINE.sha256`)؛ `doc-gate-selftest` يفشلُ إن اختلف |
-| `tools/doc-gate/doc-gate.test.mjs` | منسوخٌ حرفياً | 28 اختبارَ محرّكٍ + سلامةُ السياسة + أمثلتُها |
+| `tools/doc-gate/doc-gate.test.mjs` | منسوخٌ حرفياً | 27 اختبارَ محرّكٍ + سلامةُ السياسة + أمثلتُها الخمسة |
 | `tools/doc-gate/README.md` | منسوخٌ مع سطرينِ محلّيّين (اسمُ سجلِّ الحالة، وذكرُ Trust بينَ المستودعات) | — |
 | `tools/doc-gate/policy.json` | **خاصٌّ بـTrust** | انظر §٢ |
 | `.github/workflows/doc-gate.yml` | منسوخٌ حرفياً من Core | `pull_request`، صلاحياتُ قراءة، المحرّكُ والسياسةُ من فرعِ الأساس؛ ومسارُ «التأسيس» يقبلُ الطلبَ الذي يُدخِلُ البوّابةَ أوّلَ مرّة |
