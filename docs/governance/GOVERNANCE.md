@@ -41,7 +41,36 @@
 | `doc-gate` + `doc-gate-selftest` | تعملُ على كلِّ طلب | طلبُ التأسيس TR-0 |
 | CI: `Verify without a database`، `Verify against PostgreSQL` | تعملُ على كلِّ طلبٍ وعلى `main` | طلبُ التأسيس TR-0 |
 | **Ruleset على `main`** | **مفعَّل** منذ 2026-12-06 — المعرّف **`28848696`** «Documentation gate (ADR 0023)»، الهدف `~DEFAULT_BRANCH`، `enforcement: active`، **`bypass_actors: []`** (`current_user_can_bypass: never`) | `gh api repos/uxxxug/wasla-trust/rulesets/28848696` |
-| قواعدُ الـRuleset | `deletion`، `non_fast_forward`، `pull_request` (0 موافقات — مطوّرٌ واحد)، `required_status_checks`: `doc-gate`، `doc-gate-selftest`، `Verify without a database`، `Verify against PostgreSQL` | مثلُ Core (`28844743`) مع وظيفتَي CI الخاصّتين بـTrust |
+| قواعدُ الـRuleset | `deletion`، `non_fast_forward`، `pull_request` (0 موافقات — مطوّرٌ واحد)، `required_status_checks`: `doc-gate`، `doc-gate-selftest`، `Verify without a database`، `Verify against PostgreSQL` (و`doc-gate-integrity` يُضافُ بعدَ قياسِ نجاحِه) | مثلُ Core (`28844743`) مع وظيفتَي CI الخاصّتين بـTrust |
+| `doc-gate-integrity` (مُحقِّقٌ مستقلٌّ) | **مُركَّب — لم يُضَفْ بعدُ إلى الفحوص المطلوبة** | مُضافٌ في هذه الدفعة: `.github/workflows/doc-gate-integrity.yml` (منسوخٌ حرفياً من Core، بصمة `0a3ea2a3…`) و`tools/doc-gate/integrity.mjs` (بصمة `46c35c8d…` في `INTEGRITY.sha256`) و`tools/doc-gate/WORKFLOW_PINS.json` الخاصّ بـTrust. يُضافُ إلى Ruleset `28848696` بعد قياسِ نجاحِه على طلبٍ حقيقيّ — لا قبل |
 | **إثباتُ الرفض** (الطلب التجريبي [#2](https://github.com/uxxxug/wasla-trust/pull/2)، أُغلِقَ **بلا دمج** وحُذِفَ فرعُه) | المحاولة 1 — سطرٌ في `src/trust/resolve.ts` بلا وثائقَ وبلا كتلةِ إعلان: `doc-gate` **فشل** (تشغيل `47603685481`: «لا كتلةَ إعلان»)، والحالة **`BLOCKED`**. المحاولة 2 — التفافٌ شكليّ (لمسةٌ تافهةٌ في `README.md`، `Change-Type: code`، `Rationale: TODO: document later`): `doc-gate` **فشل** (تشغيل `47603778898`) بأربعةِ أسباب: `code` لا يُعلَن، طبيعةُ الشيفرةِ غيرُ معلنة، `ROADMAP.md` غيرُ محدَّث، `Rationale` قصير؛ والحالة **`BLOCKED`** رغمَ نجاحِ وظيفتَي CI (`47603778435`) | [تعليقُ الإغلاق على #2](https://github.com/uxxxug/wasla-trust/pull/2) |
 
 **الحمايةُ نافذةٌ بدليلِ الرفضِ أعلاه:** لا دمجَ إلى `main` إلّا بطلبٍ تنجحُ فيه الفحوصُ الأربعة، ولا أحدَ يملكُ التجاوز. لم تُجرَّب محاولةُ دمجِ الطلبِ التجريبيّ عمداً، لأنّ نجاحَها لو حدثَ كان سيُدخِلُ تغييراً بلا وثائقَ إلى `main`؛ ويُكتفى بحالةِ `BLOCKED` التي يُبلغُ بها GitHub.
+
+## ٤. المحقِّقُ المستقلُّ — الثغرةُ التي كان يفتحُها غيابُه
+
+`doc-gate` يعملُ على حدثِ `pull_request`، أي أنّ GitHub يُشغّلُ **نسخةَ الطلبِ نفسِه** من
+`.github/workflows/doc-gate.yml`. فطلبٌ يستطيعُ أن يعدّلَ هذا الملفَّ (مثلًا `run: exit 0`)، أو يحذفَه،
+أو يضيفَ وظيفةً باسمِ `doc-gate`، فيحكمُ على نفسِه. لا «Required workflows» في مستودعاتِ الحسابِ الشخصيّ.
+
+`doc-gate-integrity` يغلقُ الثغرةَ من الجهةِ الأخرى بثلاثةِ قيودٍ لا يستطيعُ الطلبُ المساسَ بها:
+
+1. **يُشغَّلُ بـ`workflow_run`** بعدَ اكتمالِ `doc-gate`؛ وGitHub يُشغّلُ هذا النوعَ من **فرعِ الأساس**، فلا
+   يستطيعُ الطلبُ تبديلَ المحقِّقِ الذي يحكمُ عليه.
+2. **لا يُنفّذُ شيفرةَ الطلب:** يقرأُ رأسَ الطلبِ كبياناتٍ (`git show <sha>:<path>`) من نسخةٍ على فرعِ الأساس.
+3. **ينشرُ فحصَ `doc-gate-integrity` على رأسِ الطلب**، والـRuleset يطلبُه بمصدرٍ مثبَّتٍ على GitHub Actions
+   (`integration_id 15368`) حينَ يُضاف.
+
+ويتحقّقُ من ثلاثةِ أمورٍ، وكلُّ إخفاقٍ فيها يُغلقُ الفحصَ بـ`failure`:
+
+- **البصمات:** كلُّ ملفٍّ في `WORKFLOW_PINS.json` تُقرأُ قائمتُه من فرعِ الأساس؛ فإن عدّلَه الطلبُ وجبَ أن
+  تكونَ بصمتُه الجديدةُ **مُعتمَدةً سلفاً** في طلبٍ سابقٍ مدموج. أي أنّ تعديلَ البوّابةِ يحتاجُ **طلبين**:
+  الأوّلُ يضيفُ البصمة، والثاني يغيّرُ الملفّ. ولا يُمكنُ دمجُ الاثنينِ في طلبٍ واحد.
+- **منعُ الانتحال:** لا وظيفةَ في أيِّ Workflow آخرَ باسمٍ يُطابقُ اسمَ فحصٍ محميّ، ولا صلاحيةَ
+  `checks: write` أو `statuses: write` أو `write-all` في أيِّ Workflow يُشغَّلُ من الطلب.
+- **أصالةُ النتيجة:** فحصا `doc-gate` و`doc-gate-selftest` على رأسِ الطلبِ لا بدَّ أن يكونا من تطبيقِ
+  GitHub Actions، ومن تشغيلِ `pull_request` للملفِّ المثبَّتِ نفسِه، وناجحين.
+
+**ما لا يُثبتُه:** لا يمنعُ تعديلَ فرعِ الأساسِ بصلاحيةِ المالكِ المباشرة؛ ولا يعوّضُ عن مراجعةٍ بشريّةٍ
+لتغييرِ البوّابة. لذلك يبقى أيُّ تغييرٍ في `.github/workflows/**` أو `tools/doc-gate/**` مشروطاً بمراجعةٍ
+مستقلّةٍ واختبارٍ سلبيٍّ مُسجَّلٍ (الطلبُ التجريبيُّ #2 هو سابقةُ هذا النمط).
