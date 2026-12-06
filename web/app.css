@@ -170,3 +170,13 @@ button.danger {
   background: #eef4f1;
   font-size: 0.8rem;
 }
+
+.inline-form {
+  margin-top: 0.4rem;
+  padding-top: 0.4rem;
+  border-top: 1px solid var(--line);
+}
+
+.inline-form input {
+  flex: 1 1 10rem;
+}

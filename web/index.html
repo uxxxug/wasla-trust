@@ -27,7 +27,11 @@
         <label for="identity">معرّف الهويّة</label>
         <input id="identity" name="identity" autocomplete="off" spellcheck="false" placeholder="00000000-0000-4000-8000-000000000001" />
         <button type="submit">استخدم</button>
-        <button type="button" id="enroll">سجّلني الآن</button>
+      </form>
+      <form id="enroll-form">
+        <label for="enroll-name">تسجيلٌ جديد — الاسم المعروض</label>
+        <input id="enroll-name" maxlength="80" autocomplete="off" placeholder="اسمٌ تجريبيّ" />
+        <button type="submit">سجّلني الآن</button>
       </form>
       <p id="identity-state" class="state" role="status"></p>
     </section>

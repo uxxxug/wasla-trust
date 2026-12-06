@@ -47,8 +47,48 @@ async function api(path, options = {}) {
 
 async function command(payload) {
   const result = await api("/v1/network/commands", { method: "POST", body: JSON.stringify(payload) });
+  /**
+   * البوّابةُ تُعيدُ `200 { found: false }` حين لا يرى السائلُ الهدف، وهذا تصميمٌ مقصودٌ
+   * (لا يُكشَفُ وجودُ الآخرين بالفرقِ بينَ الردود). لكنّ الصفحةَ لا يجوزُ أن تُعلِنَ نجاحاً
+   * لم يقع: نُحوِّلُ `found: false` إلى خطأٍ صريحٍ قبلَ التحديث.
+   */
+  if (result && typeof result === "object" && result.found === false) throw new Error("NOT_FOUND");
   await refresh();
   return result;
+}
+
+/**
+ * رموزُ الأخطاءِ التي يعيدُها الخادمُ تُترجَمُ إلى جملةٍ عربيّةٍ واحدة؛ لا يُعرَضُ نصُّ الخطأِ
+ * الخامُّ ولا اسمُ الاستثناءِ، لأنّهما يسرّبان تفاصيلَ داخليةً ولا يفهمُهما مستخدمٌ عاديٌّ.
+ */
+const ERROR_TEXT = {
+  ACTOR_UNAVAILABLE: "صاحبُ الحسابِ غيرُ متاح.",
+  ALREADY_INVITED: "دعوةٌ قائمةٌ لهذا الشخصِ في هذه الدائرة.",
+  ALREADY_MEMBER: "هذا الشخصُ عضوٌ بالفعل.",
+  BLOCKED: "العلاقةُ محظورةٌ فلا يجوزُ هذا الإجراء.",
+  CIRCLE_LIMIT: "بلغتَ حدَّ الدوائر.",
+  CIRCLE_NOT_FOUND: "الدائرةُ غيرُ موجودة.",
+  DAILY_INVITE_LIMIT: "بلغتَ حدَّ الدعواتِ اليوم.",
+  ENDORSEMENT_NOT_FOUND: "لا تزكيةَ بهذا الوصف.",
+  INVALID: "المُدخَلُ غيرُ صالح.",
+  MEMBER_LIMIT: "بلغتِ الدائرةُ حدَّ الأعضاء.",
+  NETWORK_STORE_NOT_AVAILABLE: "المخزنُ غيرُ متاحٍ الآن؛ أعدِ المحاولةَ بعدَ قليل.",
+  NOT_A_MEMBER: "لستَ عضواً في هذه الدائرة.",
+  NOT_ELIGIBLE: "لا يجوزُ هذا الإجراءُ في هذه الحالة.",
+  NOT_FOUND: "لا شيءَ بهذا الرمز.",
+  SELF: "هذا رمزُك أنت.",
+  UNAUTHENTICATED: "لا معرّفَ صالحاً: كلُّ نداءٍ سيعودُ 401.",
+  WASLA_QR_UNAVAILABLE: "رمزُ QR غيرُ مُهيَّأٍ على الخادمِ؛ البطاقةُ تعملُ والرمزُ معطَّل.",
+};
+
+function fail(error) {
+  const message =
+    error && typeof error.message === "string" && error.message.length > 0 ? error.message : "";
+  if (message === "" || error.name === "TypeError") {
+    log("تعذّرَ الاتّصالُ بالخادم؛ تحقّقْ من الشبكةِ ومن عملِ الخدمة.", true);
+    return;
+  }
+  log(ERROR_TEXT[message] ?? `تعذّرَ إتمامُ العملية (رمزُ الخطأ: ${message}).`, true);
 }
 
 function setIdentity(value) {
@@ -103,6 +143,13 @@ function relationshipLabel(level) {
   );
 }
 
+const RELATIONSHIP_DONE = {
+  saved: "حُفِظتِ العلاقة.",
+  restricted: "قُيِّدتِ العلاقة؛ لا تزكيةَ بعدَها.",
+  blocked: "حُظِر الشخص، وانتُزِعت عضويّتُه من الدوائرِ المشتركةِ وسُحِبت التزكياتُ بينكما.",
+  none: "مُحِيَتِ العلاقة.",
+};
+
 function renderPerson(card) {
   const box = $("lookup-result");
   box.replaceChildren();
@@ -139,9 +186,9 @@ function renderPerson(card) {
       button(label, async () => {
         try {
           await command({ command: "relationship.set", wasla_code: card.wasla_code, state: relationshipState });
-          log(`تمّ: ${label}`);
+          log(RELATIONSHIP_DONE[relationshipState] ?? "تمّ التغيير.");
         } catch (error) {
-          log(`فشل: ${error.message}`, true);
+          fail(error);
         }
       }, className),
     );
@@ -153,7 +200,7 @@ function renderPerson(card) {
           await command({ command: "endorsement.give", wasla_code: card.wasla_code });
           log("أُعطيتِ التزكية؛ لا تظهرُ حتّى يوافقَ صاحبُها.");
         } catch (error) {
-          log(`فشل: ${error.message}`, true);
+          fail(error);
         }
       }, "secondary"),
     );
@@ -178,7 +225,7 @@ function renderInvites(overview) {
             await command({ command: "circle.respond", circle_id: invite.circle_id, action });
             log(action === "accept" ? "قُبِلتِ الدعوة." : "رُفِضتِ الدعوة.");
           } catch (error) {
-            log(`فشل: ${error.message}`, true);
+            fail(error);
           }
         }, action === "accept" ? "" : "secondary"),
       );
@@ -190,33 +237,57 @@ function renderInvites(overview) {
 
 function renderCircle(circle, mine) {
   const row = el("div", null, "row");
-  row.append(el("p", `${circle.name} — ${circle.members_count ?? circle.members?.length ?? 0} عضو`, ""));
+  row.append(el("p", `${circle.name} — ${circle.active_members ?? circle.members_count ?? circle.members?.length ?? 0} عضو`, ""));
   row.append(el("p", `المعرّف: ${circle.id}`, "hint"));
   const actions = el("div", null, "actions");
-  actions.append(
-    button("ادعُ برمز", async () => {
-      const code = window.prompt("رمز وصلـة للشخص المدعوّ:");
-      if (!code) return;
-      const note = window.prompt("ملاحظة (اختياري):") ?? "";
-      try {
-        await command({ command: "circle.invite", circle_id: circle.id, wasla_code: code.trim(), note });
-        log("أُرسِلتِ الدعوة.");
-      } catch (error) {
-        log(`فشل: ${error.message}`, true);
-      }
-    }, "secondary"),
-  );
   actions.append(
     button(mine ? "احذف الدائرة" : "غادر", async () => {
       try {
         await command({ command: mine ? "circle.delete" : "circle.leave", circle_id: circle.id });
         log(mine ? "حُذِفتِ الدائرة." : "غادرتَ الدائرة.");
       } catch (error) {
-        log(`فشل: ${error.message}`, true);
+        fail(error);
       }
     }, "danger"),
   );
   row.append(actions);
+
+  const inviteId = `invite-${circle.id}`;
+  const inviteLabel = el("label", "ادعُ إلى هذه الدائرة — رمزُ وصلـة", "hint");
+  inviteLabel.htmlFor = inviteId;
+  const inviteCode = el("input", null, "");
+  inviteCode.id = inviteId;
+  inviteCode.autocomplete = "off";
+  inviteCode.spellcheck = false;
+  inviteCode.placeholder = "WSL-XXXX-XXXX-1";
+  const inviteNote = el("input", null, "");
+  inviteNote.autocomplete = "off";
+  inviteNote.maxLength = 120;
+  inviteNote.placeholder = "ملاحظة (اختياري)";
+  inviteNote.setAttribute("aria-label", "ملاحظة الدعوة (اختياري)");
+  const inviteForm = el("form", null, "inline-form");
+  inviteForm.append(
+    inviteLabel,
+    inviteCode,
+    inviteNote,
+    button("أرسِل الدعوة", async (event) => {
+      if (event && typeof event.preventDefault === "function") event.preventDefault();
+      const code = inviteCode.value.trim();
+      if (!code) {
+        log("اكتبْ رمزَ وصلـةٍ قبلَ الإرسال.", true);
+        inviteCode.focus();
+        return;
+      }
+      try {
+        await command({ command: "circle.invite", circle_id: circle.id, wasla_code: code, note: inviteNote.value });
+        log("أُرسِلتِ الدعوة.");
+      } catch (error) {
+        fail(error);
+      }
+    }, "secondary"),
+  );
+  inviteForm.addEventListener("submit", (event) => event.preventDefault());
+  row.append(inviteForm);
   return row;
 }
 
@@ -244,7 +315,7 @@ function renderEndorsements(overview) {
           });
           log(received.displayed ? "أُخفيتِ التزكية." : "عُرضتِ التزكية.");
         } catch (error) {
-          log(`فشل: ${error.message}`, true);
+          fail(error);
         }
       }, "secondary"),
     );
@@ -260,7 +331,7 @@ function renderEndorsements(overview) {
           await command({ command: "endorsement.revoke", wasla_code: given.wasla_code });
           log("سُحِبتِ التزكية.");
         } catch (error) {
-          log(`فشل: ${error.message}`, true);
+          fail(error);
         }
       }, "danger"),
     );
@@ -275,11 +346,12 @@ async function refresh() {
   if (!state.identity) return;
   try {
     await renderMyCard();
-    renderInvites(await api("/v1/network/overview"));
-    renderCircles(await api("/v1/network/overview"));
-    renderEndorsements(await api("/v1/network/overview"));
+    const overview = await api("/v1/network/overview");
+    renderInvites(overview);
+    renderCircles(overview);
+    renderEndorsements(overview);
   } catch (error) {
-    log(`تعذّر التحديث: ${error.message}`, true);
+    log("تعذّرَ تحديثُ الصفحةِ؛ أعدِ تحميلَها.", true);
   }
 }
 
@@ -291,19 +363,25 @@ $("identity-form").addEventListener("submit", (event) => {
   void refresh();
 });
 
-$("enroll").addEventListener("click", async () => {
-  const name = window.prompt("الاسم المعروض:");
-  if (!name) return;
+$("enroll-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const name = $("enroll-name").value.trim();
+  if (!name) {
+    log("اكتبْ اسماً معروضاً قبلَ التسجيل.", true);
+    $("enroll-name").focus();
+    return;
+  }
   try {
     const enrolled = await api("/v1/dev/enrollments", {
       method: "POST",
       body: JSON.stringify({ display_name: name }),
     });
     setIdentity(enrolled.identity_id);
+    $("enroll-name").value = "";
     log(`سُجِّلتَ: ${enrolled.wasla_code}`);
     await refresh();
   } catch (error) {
-    log(`فشل التسجيل: ${error.message}`, true);
+    fail(error);
   }
 });
 
@@ -315,7 +393,7 @@ $("lookup-form").addEventListener("submit", async (event) => {
   try {
     renderPerson(await api("/v1/network/people", { method: "POST", body: JSON.stringify(body) }));
   } catch (error) {
-    log(`فشل العرض: ${error.message}`, true);
+    fail(error);
   }
 });
 
@@ -328,7 +406,7 @@ $("circle-form").addEventListener("submit", async (event) => {
     $("circle-name").value = "";
     log("أُنشِئتِ الدائرة.");
   } catch (error) {
-    log(`فشل الإنشاء: ${error.message}`, true);
+    fail(error);
   }
 });
 
@@ -337,7 +415,7 @@ $("rotate").addEventListener("click", async () => {
     await command({ command: "card.rotate_qr" });
     log("دُوِّر الرمز؛ كلُّ رمزٍ سابقٍ صارَ لا يُقرأ.");
   } catch (error) {
-    log(`فشل التدوير: ${error.message}`, true);
+    fail(error);
   }
 });
 
