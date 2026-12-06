@@ -14,6 +14,8 @@
  */
 
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
 import QRCode from "qrcode";
 import {
   NETWORK_NOT_FOUND,
@@ -32,12 +34,48 @@ import { parseEnrollmentBody, type DevEnrollment } from "../trust/enrollment.js"
 import type { Authenticator } from "./auth.js";
 const BODY_LIMIT = 8 * 1024;
 
+/** أسماءٌ ثلاثٌ فقط: لا يُشتَقُّ مسارٌ من الطلبِ فلا هروبَ من المجلّد. */
+const WEB_FILES: Readonly<Record<string, { readonly file: string; readonly type: string }>> = {
+  "/": { file: "index.html", type: "text/html; charset=utf-8" },
+  "/app.js": { file: "app.js", type: "text/javascript; charset=utf-8" },
+  "/app.css": { file: "app.css", type: "text/css; charset=utf-8" },
+};
+
+const WEB_CSP =
+  "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+
+async function sendWeb(dir: string, path: string, response: ServerResponse): Promise<void> {
+  const entry = WEB_FILES[path];
+  if (entry === undefined) {
+    send(response, 404, { code: "not_found" });
+    return;
+  }
+  let content: Buffer;
+  try {
+    content = await readFile(join(dir, entry.file));
+  } catch {
+    send(response, 404, { code: "not_found" });
+    return;
+  }
+  response.writeHead(200, {
+    "content-type": entry.type,
+    "content-length": content.byteLength.toString(),
+    "cache-control": "no-store",
+    "x-content-type-options": "nosniff",
+    "referrer-policy": "no-referrer",
+    "content-security-policy": WEB_CSP,
+  });
+  response.end(content);
+}
+
 export interface TrustAppOptions {
   readonly deps: TrustNetworkDeps;
   /** مَن السائل؟ إلزاميٌّ: لا قيمةَ افتراضيّةَ تصدّقُ رأساً بلا قرارٍ صريح. */
   readonly authenticate: Authenticator;
   /** للتطويرِ وحدَه؛ غيابُه يجعلُ `POST /v1/dev/enrollments` يعودُ `404` كأيِّ مسارٍ مجهول. */
   readonly devEnrollment?: DevEnrollment;
+  /** صفحةُ التطويرِ الدنيا (TR-4): تُخدَمُ من هذا المجلّدِ بأسماءٍ ثلاثةٍ ثابتةٍ، فلا مسارَ يُبنى من الطلب. */
+  readonly web?: { readonly dir: string };
   readonly languageOf?: (request: IncomingMessage) => string;
 }
 
@@ -87,6 +125,10 @@ export function createTrustHandler(options: TrustAppOptions): Handler {
 
     if (path === "/health") {
       send(response, 200, { ok: true });
+      return;
+    }
+    if (options.web !== undefined && request.method === "GET" && WEB_FILES[path] !== undefined) {
+      await sendWeb(options.web.dir, path, response);
       return;
     }
     if (path === "/v1/dev/enrollments" && request.method === "POST" && options.devEnrollment) {
