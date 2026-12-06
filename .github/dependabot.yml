@@ -1,0 +1,48 @@
+# Dependabot — تحديثات الاعتماديات في Trust (السياسة: docs/governance/DEPENDENCY_POLICY.md،
+# والأصلُ الحاكمُ في wasla-core/docs/governance/DEPENDENCY_POLICY.md)
+#
+# * لا دمجَ آلياً أبداً: لا auto-merge ولا `@dependabot merge`. المراجعُ يضيفُ كتلةَ doc-gate إلى وصفِ
+#   الطلبِ ويدفعُ سطراً حقيقياً في docs/governance/DEPENDENCY_LOG.md وسطراً في ROADMAP.md — في الطلبِ نفسه.
+#   لا استثناءَ لتغييراتِ الاعتماديات من بوّابةِ التوثيق.
+# * التجميع: الصغرى والترقيعيةُ في طلبٍ أسبوعيٍّ واحدٍ لكلِّ منظومة؛ الكبرى منفردةٌ دائماً؛ تحديثاتُ
+#   الأمانِ في مجموعةٍ منفصلةٍ لا تنتظرُ الموعدَ الأسبوعيّ.
+# * `.github/workflows/doc-gate.yml` و`doc-gate-integrity.yml` مثبَّتان ببصمةٍ في
+#   tools/doc-gate/WORKFLOW_PINS.json: طلبٌ يمسُّهما يُفشِلُه `doc-gate-integrity` عمداً، ويُعالَجُ بطلبين
+#   بشريّين (اعتمادُ البصمةِ ثمَّ التعديل) — لا تخفيفَ للمحقِّق.
+version: 2
+
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: Asia/Riyadh
+    open-pull-requests-limit: 4
+    commit-message:
+      prefix: chore(deps)
+    groups:
+      npm-security:
+        applies-to: security-updates
+        patterns: ["*"]
+      npm-minor-patch:
+        applies-to: version-updates
+        update-types: [minor, patch]
+        patterns: ["*"]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: Asia/Riyadh
+    open-pull-requests-limit: 2
+    commit-message:
+      prefix: chore(ci-deps)
+    groups:
+      actions-minor-patch:
+        applies-to: version-updates
+        update-types: [minor, patch]
+        patterns: ["*"]
