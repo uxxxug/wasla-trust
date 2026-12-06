@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="referrer" content="no-referrer" />
+    <title>Wasla Trust — بيئة التطوير</title>
+    <link rel="stylesheet" href="/app.css" />
+  </head>
+  <body>
+    <header>
+      <h1>Wasla Trust</h1>
+      <p class="banner">
+        <strong>وضع التطوير فقط.</strong> المصادقةُ المؤقّتةُ هي رأسُ
+        <code>x-identity-id</code>، ولا تُقلِعُ الخدمةُ بلا <code>TRUST_DEV_AUTH=1</code>.
+        لا تُعرَّضُ هذه الصفحةُ على شبكة.
+      </p>
+    </header>
+
+    <section class="identity" aria-labelledby="identity-title">
+      <h2 id="identity-title">من أنا؟</h2>
+      <p class="hint">
+        ألصقْ معرّفَ الهويّةِ (UUID) الذي أعطاهُ التسجيلُ التطويريُّ
+        <code>POST /v1/dev/enrollments</code>، أو سجّلْ اسماً جديداً.
+      </p>
+      <form id="identity-form">
+        <label for="identity">معرّف الهويّة</label>
+        <input id="identity" name="identity" autocomplete="off" spellcheck="false" placeholder="00000000-0000-4000-8000-000000000001" />
+        <button type="submit">استخدم</button>
+        <button type="button" id="enroll">سجّلني الآن</button>
+      </form>
+      <p id="identity-state" class="state" role="status"></p>
+    </section>
+
+    <main class="grid">
+      <section class="panel" aria-labelledby="card-title">
+        <h2 id="card-title">بطاقتي</h2>
+        <div id="my-card" class="card-body">
+          <p class="empty">لم تُعرَضْ بعد.</p>
+        </div>
+        <button type="button" id="rotate">دوّر رمز QR</button>
+        <p class="hint">التدويرُ يُبطلُ كلَّ رمزٍ سابقٍ ويُبقي المعرّف.</p>
+      </section>
+
+      <section class="panel" aria-labelledby="lookup-title">
+        <h2 id="lookup-title">من هذا؟</h2>
+        <form id="lookup-form">
+          <label for="lookup">رمز وصلـة أو رمز QR</label>
+          <input id="lookup" autocomplete="off" spellcheck="false" placeholder="WSL-XXXX-XXXX-1" />
+          <button type="submit">اعرض البطاقة</button>
+        </form>
+        <div id="lookup-result" class="card-body"></div>
+      </section>
+
+      <section class="panel" aria-labelledby="circles-title">
+        <h2 id="circles-title">دوائري</h2>
+        <form id="circle-form">
+          <label for="circle-name">دائرة جديدة</label>
+          <input id="circle-name" maxlength="40" placeholder="العائلة" />
+          <button type="submit">أنشئ</button>
+        </form>
+        <div id="invites"></div>
+        <div id="circles"></div>
+      </section>
+
+      <section class="panel" aria-labelledby="endorsements-title">
+        <h2 id="endorsements-title">تزكياتي</h2>
+        <p class="disclaimer">
+          التزكيةُ رأيٌ شخصيٌّ من المزكّي في من يعرفُه، وليست توثيقاً من وصلة ولا ضماناً ولا
+          تقييماً لأيِّ خدمة.
+        </p>
+        <div id="endorsements"></div>
+      </section>
+    </main>
+
+    <p id="log" class="log" role="status" aria-live="polite"></p>
+    <script src="/app.js"></script>
+  </body>
+</html>

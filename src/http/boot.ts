@@ -30,6 +30,7 @@ export function bootFromEnv(env: Readonly<Record<string, string | undefined>>): 
     deps: { store, signer: secret ? () => createHmacQrSigner(secret) : () => null },
     authenticate,
     devEnrollment: store,
+    web: { dir: env.TRUST_WEB_DIR ?? "web" },
   });
   if (pool) server.on("close", () => void pool.end());
   return {
@@ -38,6 +39,7 @@ export function bootFromEnv(env: Readonly<Record<string, string | undefined>>): 
       "wasla-trust: DEV MODE — UNSAFE x-identity-id auth, dev enrollment on, " +
       (pool ? "postgres store" : "memory store") +
       (secret ? ", qr signing" : ", qr off") +
+      ", dev page on /" +
       ". Never expose this process to a network.",
   };
 }
