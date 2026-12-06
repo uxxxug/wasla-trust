@@ -7,7 +7,10 @@
 | المجال (WSL، WQ1، المتّجهاتُ المشتركةُ مع Core) | `tests/wasla-code.test.ts` | لا |
 | القواعد (المستويات، الحدود، No Block Oracle، التزكيات) | `tests/trust-levels.test.ts`، `tests/trust-commands.test.ts` | لا (مخزنُ الذاكرة) |
 | HTTP (الحالاتُ والأشكال) | `tests/http.test.ts` | لا |
-| PostgreSQL (المخطّطُ وقيودُه والهجرات) | `tests/pg/*.test.ts` | **نعم** |
+| الإقلاعُ والمصادقةُ التطويريّة (S-1) | `tests/boot.test.ts` | لا |
+| التسجيلُ التطويريُّ والبطاقةُ المحايدةُ عبرَ HTTP (S-8، H-3) | `tests/enrollment.test.ts` | لا |
+| حارسُ الحياد: لا مفرداتِ Move في `src/` | `tests/vocabulary.test.ts` | لا |
+| PostgreSQL (المخطّطُ وقيودُه والهجرات، وغيابُ أعمدةِ Move بعدَ `0002`) | `tests/pg/*.test.ts` | **نعم** |
 
 ## ٢. التشغيل
 

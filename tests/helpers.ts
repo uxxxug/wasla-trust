@@ -1,5 +1,5 @@
 /**
- * الغرض: بناءُ عالمٍ صغيرٍ حاسمٍ للاختبار — ساعةٌ ثابتةٌ وشخصٌ لكلِّ دور.
+ * الغرض: بناءُ عالمٍ صغيرٍ حاسمٍ للاختبار — ساعةٌ ثابتةٌ وشخصٌ محايدٌ بلا دور.
  * الحالة: منفَّذ — النسخةُ المستقلّة الأولى.
  */
 import { createMemoryTrustStore, type MemoryTrustStore, type Person } from "../src/trust/store/memory.js";
@@ -21,20 +21,11 @@ export function person(overrides: Partial<Person> & { identity_id?: string; wasl
     identity_id: id,
     wasla_code: overrides.wasla_code ?? formatWaslaCode(payload.slice(0, 8)),
     full_name: overrides.full_name ?? "سالم أحمد",
-    role: overrides.role ?? "rider",
-    city_id: overrides.city_id ?? "jeddah",
-    city_name_ar: overrides.city_name_ar ?? "جدة",
-    city_name_en: overrides.city_name_en ?? "Jeddah",
     qr_token_version: overrides.qr_token_version ?? 1,
+    identity_verified: overrides.identity_verified ?? true,
     erased_at: overrides.erased_at ?? null,
     is_blocked: overrides.is_blocked ?? false,
     is_staff: overrides.is_staff ?? false,
-    driver:
-      overrides.driver ??
-      (overrides.role === "driver"
-        ? { verification_status: "verified", vehicle_type: "sedan", rating_average: 4.8, rating_count: 12 }
-        : null),
-    rider: overrides.rider ?? (overrides.role === "rider" ? { rating_average: 4.9, rating_count: 3 } : null),
   };
 }
 

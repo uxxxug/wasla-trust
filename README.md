@@ -30,7 +30,9 @@ npm run typecheck
 npm test                                  # بلا قاعدة
 DATABASE_URL=postgresql://… TRUST_REQUIRE_DATABASE=1 npm test   # مع PostgreSQL
 node scripts/db-migrate.mjs up            # يطبّقُ migrations/ على قاعدةِ Trust وحدَها
-npm run build && npm start                # :8090، مخزنٌ في الذاكرة
+npm run build && TRUST_DEV_AUTH=1 npm start   # 127.0.0.1:8090، وضعُ تطويرٍ غيرُ آمن، مخزنٌ في الذاكرة
+# بلا TRUST_DEV_AUTH=1 يرفضُ الخادمُ الإقلاع: لا مصادقةَ حقيقيّةَ قبلَ TR-6.
+curl -XPOST localhost:8090/v1/dev/enrollments -H 'content-type: application/json' -d '{"display_name":"Noura"}'
 ```
 
 ## الحالةُ باختصار
@@ -40,7 +42,7 @@ npm run build && npm start                # :8090، مخزنٌ في الذاكر
 | المعرّفُ العامُّ `WSL` ورمزُ `WQ1` | منفَّذانِ ومختبَران، بمتّجهاتٍ مشتركةٍ مع Core (ADR 0021) |
 | قواعدُ الشبكة (المستويات، الحدود، No Block Oracle، التزكيات) | منفَّذةٌ في مخزنِ الذاكرةِ ومختبَرة |
 | مخزنُ PostgreSQL | المخطّطُ يُطبَّقُ ويُختبَرُ على قاعدةٍ حقيقيّة؛ **المخزنُ نفسُه غيرُ عامل** (TR-3) |
-| HTTP | خمسةُ مسارات؛ المصادقةُ مؤقّتة |
+| HTTP | خمسةُ مسارات + تسجيلٌ تطويريّ؛ البطاقةُ محايدةٌ بلا مفرداتِ Move؛ المصادقةُ تطويريّةٌ ولا يُقلِعُ الخادمُ بدونِ `TRUST_DEV_AUTH=1` (TR-2) |
 | البطاقةُ وصفحةُ الويب | لم تُبنيا (TR-4) |
 | CI وبوّابةُ التوثيق | `Verify without a database`، `Verify against PostgreSQL`، `doc-gate`، `doc-gate-selftest` |
 

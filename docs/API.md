@@ -8,15 +8,17 @@
 - الجسمُ JSON بحدٍّ أقصى **8 KB**؛ الأكبرُ أو المعيبُ `400 {code:"invalid_request"}`.
 - كلُّ جوابٍ `content-type: application/json; charset=utf-8` و`cache-control: no-store`.
 - **No Block Oracle:** كلُّ ما لا يحقُّ للسائلِ رؤيتُه يعودُ `200 {"found":false}` حرفياً — رمزٌ مجهول، معيب، محجوب، ممحوّ، حسابُ خدمة، أو شخصٌ حظرَ السائل. لا `404` يفرّقُ بينها.
-- **المصادقة (مؤقّتة):** رأسُ `x-identity-id: <uuid>`. بلا رأسٍ صالحٍ `401 {code:"unauthenticated"}`. **غيرُ آمنٍ خارجَ التطوير** — `docs/SECURITY.md` S-1.
-- اللغة: `x-language: en` وإلّا `ar` (يحدّدُ اسمَ المدينةِ في البطاقةِ اليوم).
+- **المصادقة:** منفذٌ يُحقَنُ (`src/http/auth.ts`). التنفيذُ الوحيدُ اليومَ **تطويريٌّ**: رأسُ `x-identity-id: <uuid>` يُصدَّقُ كما هو،
+  ولا يُقلِعُ الخادمُ به إلّا بـ`TRUST_DEV_AUTH=1` (TR-2). بلا رأسٍ صالحٍ `401 {code:"unauthenticated"}`. تحقّقُ جلسةِ Core هو TR-6 — `docs/SECURITY.md` S-1.
+- لا لغةَ تؤثّرُ في الجواب منذ TR-2: البطاقةُ لا تحملُ نصّاً مترجَماً (أُزيلَ اسمُ المدينة)، والنصوصُ تُترجَمُ في الواجهة بمفاتيحِها (`disclaimer_key`).
 
 ## ٢. المسارات
 
 | المسار | الغرض | الجسم | الأجوبة |
 | --- | --- | --- | --- |
 | `GET /health` | فحصُ حياة، بلا مصادقة | — | `200 {ok:true}` |
-| `POST /v1/network/people` | بطاقةُ ثقةِ شخص | `{wasla_code}` أو `{qr_token}` | `200` بطاقة · `200 {found:false}` · `503 WASLA_QR_UNAVAILABLE` (لا سرَّ توقيع) · `503 NETWORK_STORE_NOT_AVAILABLE` |
+| `POST /v1/dev/enrollments` | **تطويريٌّ فقط** (TR-2): تسجيلُ شخصٍ يحاكي إسقاطَ هويّةِ Core. بلا مصادقة. لا يوجدُ إلّا حينَ `TRUST_DEV_AUTH=1`، وإلّا فهو مسارٌ مجهول (`401` بلا رأس، `404` به) | `{display_name}` (1–80) و`identity_verified?` (منطقيّ، الافتراضيّ `false`) ولا مفتاحَ آخر | `201 {identity_id, wasla_code}` · `400 invalid_request` · `503` |
+| `POST /v1/network/people` | بطاقةُ ثقةِ شخص («من هذا؟»، U-2) — الشكلُ في §٤ | `{wasla_code}` أو `{qr_token}` | `200` بطاقة · `200 {found:false}` · `503 WASLA_QR_UNAVAILABLE` (لا سرَّ توقيع) · `503 NETWORK_STORE_NOT_AVAILABLE` |
 | `GET /v1/network/overview` | نظرتي: علاقاتي ودوائري ودعواتي الواردة وتزكياتي المعطاةُ والمستلَمة وحدودي | — | `200` · `503` |
 | `GET /v1/network/circles/:circle_id` | دائرةٌ أملكُها أو أنا عضوٌ نشطٌ فيها | — | `200` · `404 CIRCLE_NOT_FOUND` |
 | `POST /v1/network/commands` | أمرٌ واحد من القائمةِ المغلقة | انظر §٣ | `200 {ok:true, level?, circle_id?}` · `200 {found:false}` · `400` · `409 <reason>` |
@@ -40,7 +42,34 @@
 `DAILY_INVITE_LIMIT`، `NOT_ELIGIBLE`، `ALREADY_MEMBER`، `ALREADY_INVITED`، `NOT_A_MEMBER`، `ENDORSEMENT_NOT_FOUND`
 (و`SELF`/`INVALID` تُعادانِ `400`). سببٌ خارجَ القائمةِ من المخزنِ يُعامَلُ عطلاً `503`.
 
-## ٤. مخطَّطٌ في الدفعاتِ القادمة (غيرُ موجودٍ اليوم)
+## ٤. شكلُ البطاقة (`POST /v1/network/people`) منذ TR-2
+
+```json
+{
+  "found": true,
+  "self": false,
+  "wasla_code": "WSL-1N92-4R6N-1",
+  "first_name": "Salem",
+  "relationship": { "level": "NONE", "writable": true, "visibility": "card", "can_endorse": false },
+  "trust": {
+    "identity": { "verified": true },
+    "endorsement": {
+      "opt_in_endorsed_by_viewer": false,
+      "endorsed_by_circle_members": [],
+      "disclaimer_key": "trust.endorsement.disclaimer"
+    }
+  }
+}
+```
+
+- `trust.identity.verified`: حالةُ توثيقِ الهويّةِ **كما يملكُها Core** (`core.identity.verified`)؛ Trust لا يوثّقُ أحداً.
+- **أُزيلَ في TR-2 (تغييرٌ كاسرٌ مقصود):** `role_badge`، و`trust.official_verification` (المدينة، ملخّصُ المركبة)، و`trust.track_record`
+  (الدور، عددُ الرحلات، التقييم). هذه مفرداتُ Move (H-3)؛ لا مستهلكَ خارجيّاً لهذه الواجهةِ يتأثّر. وأُزيلَ `role` من صفوفِ
+  `overview.contacts` و`circle.members`.
+- المحجوبُ (`level: "BLOCKED"`) يُعادُ بـ`trust: null`؛ و`self: true` لرمزِ السائلِ نفسِه.
+- اختبارُ `tests/enrollment.test.ts` يفرضُ أن لا تحملَ البطاقةُ ولا النظرةُ ولا الدائرةُ أيّاً من مفرداتِ Move.
+
+## ٥. مخطَّطٌ في الدفعاتِ القادمة (غيرُ موجودٍ اليوم)
 
 | المسار المقترَح | القصّة | الدفعة |
 | --- | --- | --- |
