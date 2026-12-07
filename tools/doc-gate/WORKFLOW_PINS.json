@@ -1,15 +1,21 @@
 {
   "version": 1,
-  "about": "Pinned gate workflows (DOCUMENTATION_RULE.md §4, ADR 0023 amendment 2). Read by tools/doc-gate/integrity.mjs from the BASE branch. To change a pinned workflow: PR 1 adds the new sha256 here (category gates, with docs); PR 2 changes the workflow. Remove superseded hashes in a later PR.",
+  "about": "Pinned gate workflows (DOCUMENTATION_RULE.md §4, ADR 0023 amendment 2). Read by tools/doc-gate/integrity.mjs from the BASE branch. To change a pinned workflow: PR 1 adds the new sha256 here (category gates, with docs); PR 2 changes the workflow. Remove superseded hashes in a later PR. 2026-12-07: every workflow under .github/workflows/** is pinned, not just the two gate workflows; the three hashes below authorise the SHA-pinned actions change (companion PR).",
   "pinned": {
     ".github/workflows/doc-gate.yml": [
       "2bc3d47c3e57c4d474ac26e4b4cecdb9f5af715d1064d3cc0df0a9b5ff458b4f",
-      "2238d4c4e27fca3e22b2fe1af4168fc6bed52045d23f65c27663495264099fce"
+      "2238d4c4e27fca3e22b2fe1af4168fc6bed52045d23f65c27663495264099fce",
+      "e5b8d3b4342f780d9d371b0ed07e67bdc6d523460e7bd485db33d83318ef9446"
     ],
     ".github/workflows/doc-gate-integrity.yml": [
       "0a3ea2a3456ac1ddec05c1fda481c466675c0740dfaf36243969c62fc9f3bfde",
       "baf46b77ccc0758f9aa8ec2fa859c15eb0c500a37c38a6c571347ef6cb07d46e",
-      "41b366c67187ea0e071cb68c2a2a0828d4741586bde2362a82cf9bc67f0836d1"
+      "41b366c67187ea0e071cb68c2a2a0828d4741586bde2362a82cf9bc67f0836d1",
+      "9d6a7717fb3064a6ff3592257641db1253ca405fe234c68b6bca11111a6d1ac2"
+    ],
+    ".github/workflows/ci.yml": [
+      "3be62375eb3e5321e1c3dcf76a912becf98e4222fc57e82ba864d8ff79355a85",
+      "31d324fe9446aec5030bf1f9f8977ffa8bce308fe202b22670970365a4e0b63c"
     ]
   },
   "genuine": {
