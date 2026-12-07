@@ -63,7 +63,7 @@ jobs:
             --root "core=$RUNNER_TEMP/src/core/db/migrations" \
             --root "move=$RUNNER_TEMP/src/move/supabase/migrations" \
             --root "move-pro=$RUNNER_TEMP/src/move-pro/supabase/migrations" \
-            --root "trust=supabase/migrations" \
+            --root "trust=migrations" \
             --json "$RUNNER_TEMP/schema-drift.json" | tee "$RUNNER_TEMP/schema-drift.txt"
 
       - name: Upload the drift report
