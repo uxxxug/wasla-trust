@@ -1,15 +1,17 @@
 {
   "version": 1,
-  "about": "Pinned gate workflows (DOCUMENTATION_RULE.md §4, ADR 0023 amendment 2). Read by tools/doc-gate/integrity.mjs from the BASE branch. To change a pinned workflow: PR 1 adds the new sha256 here (category gates, with docs); PR 2 changes the workflow. Remove superseded hashes in a later PR.",
+  "about": "Pinned gate workflows (DOCUMENTATION_RULE.md §4, ADR 0023 amendment 2). Read by tools/doc-gate/integrity.mjs from the BASE branch. To change a pinned workflow: PR 1 adds the new sha256 here (category gates, with docs); PR 2 changes the workflow. Remove superseded hashes in a later PR. 2026-12-07: the two hashes added here authorise the checkout@v7 / setup-node@v7 bump in all workflows (one combined change, not one PR per action).",
   "pinned": {
     ".github/workflows/doc-gate.yml": [
       "2bc3d47c3e57c4d474ac26e4b4cecdb9f5af715d1064d3cc0df0a9b5ff458b4f",
-      "2238d4c4e27fca3e22b2fe1af4168fc6bed52045d23f65c27663495264099fce"
+      "2238d4c4e27fca3e22b2fe1af4168fc6bed52045d23f65c27663495264099fce",
+      "6da3f47ee6bb08fb40cd54dc5a1c4105c61c7fd79812d62b53b57abe1cec1ed1"
     ],
     ".github/workflows/doc-gate-integrity.yml": [
       "0a3ea2a3456ac1ddec05c1fda481c466675c0740dfaf36243969c62fc9f3bfde",
       "baf46b77ccc0758f9aa8ec2fa859c15eb0c500a37c38a6c571347ef6cb07d46e",
-      "41b366c67187ea0e071cb68c2a2a0828d4741586bde2362a82cf9bc67f0836d1"
+      "41b366c67187ea0e071cb68c2a2a0828d4741586bde2362a82cf9bc67f0836d1",
+      "680a69f5bbd20a03e6ea9dd99cfd2515cdebe0af40f41628263d031f605029b3"
     ]
   },
   "genuine": {
