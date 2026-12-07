@@ -213,6 +213,7 @@ function renderPerson(card) {
 function renderInvites(overview) {
   const box = $("invites");
   box.replaceChildren();
+  if (overview.incoming_invites.length === 0) box.append(el("p", "لا دعواتٍ واردة.", "empty"));
   for (const invite of overview.incoming_invites) {
     const row = el("div", null, "row");
     row.append(el("p", `${invite.inviter_first_name} يدعوك إلى «${invite.circle_name}»`, ""));
@@ -342,16 +343,33 @@ function renderEndorsements(overview) {
   }
 }
 
+/**
+ * حالةُ التحميل: الشاشةُ تُعلِمُ أنّ الطلبَ جارٍ بدلَ أن تبدوَ فارغةً أو جامدةً.
+ * تُطفَأُ في `finally` كي لا تبقى «جارٍ…» على الشاشةِ إن فشلَ الطلب.
+ */
 async function refresh() {
   if (!state.identity) return;
+  const busy = $("busy");
+  if (busy) busy.textContent = "جارٍ التحديث…";
   try {
     await renderMyCard();
     const overview = await api("/v1/network/overview");
     renderInvites(overview);
     renderCircles(overview);
     renderEndorsements(overview);
+    const stale = $("log")?.querySelector("[data-retry]");
+    if (stale) stale.remove();
   } catch (error) {
-    log("تعذّرَ تحديثُ الصفحةِ؛ أعدِ تحميلَها.", true);
+    // رسالةٌ عربيّةٌ واحدةٌ بلا رمزٍ خامّ، وبجانبها إعادةُ محاولةٍ ظاهرةٌ لا إعادةُ تحميلٍ يدويّة.
+    log("تعذّرَ تحديثُ الصفحةِ. تحقّقْ من الاتصال ثمّ أعِدِ المحاولة.", true);
+    const retry = $("log");
+    if (retry && !retry.querySelector("[data-retry]")) {
+      const again = button("أعِدِ المحاولة", () => void refresh(), "secondary");
+      again.dataset.retry = "1";
+      retry.append(" ", again);
+    }
+  } finally {
+    if (busy) busy.textContent = "";
   }
 }
 

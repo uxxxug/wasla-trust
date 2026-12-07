@@ -42,4 +42,30 @@ describe("web page source guards", () => {
     const missing = [...serverCodes].filter((code) => !source.includes(`${code}:`));
     expect({ missing }).toEqual({ missing: [] });
   });
+
+  it("تُعلِنُ حالةَ تحميلٍ ثمّ تُطفِئُها في finally", async () => {
+    const source = await read("web/app.js");
+    expect(source).toContain("جارٍ التحديث…");
+    // الإطفاءُ في finally لا في مسارِ النجاحِ وحدَه: فشلُ الطلبِ يجبُ ألّا يُبقي «جارٍ…» على الشاشة.
+    expect(source).toMatch(/finally\s*\{[^}]*busy\.textContent = ""/);
+    const html = await read("web/index.html");
+    expect(html).toContain('id="busy"');
+    expect(html).toMatch(/id="busy"[^>]*aria-live="polite"/);
+  });
+
+  it("لكلِّ قسمٍ حالةٌ فارغةٌ عربيّةٌ ظاهرة", async () => {
+    const source = await read("web/app.js");
+    for (const text of ["لا دعواتٍ واردة.", "لا دوائرَ بعد.", "لا تزكيات."]) {
+      expect(source).toContain(text);
+    }
+  });
+
+  it("فشلُ الشبكةِ يعطي جملةً عربيّةً وزرَّ إعادةِ محاولةٍ لا نصَّ خطأٍ خامّاً", async () => {
+    const source = await read("web/app.js");
+    expect(source).toContain("تعذّرَ تحديثُ الصفحةِ. تحقّقْ من الاتصال ثمّ أعِدِ المحاولة.");
+    expect(source).toContain('button("أعِدِ المحاولة"');
+    // لا يُعرَضُ كائنُ الخطأِ ولا رسالتُه الخامّةُ في السجلّ.
+    const logged = source.match(/log\(([^)]*)\)/g) ?? [];
+    expect(logged.some((call) => /error\.(message|name|stack)/.test(call))).toBe(false);
+  });
 });
