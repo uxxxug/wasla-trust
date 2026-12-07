@@ -1,0 +1,1187 @@
+{
+  "about": "خطُّ الأساسِ المقيسُ لتباعُدِ مخطّطاتِ الثقة (G-05 · المرحلة ٢). كلُّ مدخلٍ هنا مقيسٌ من ملفّاتِ الهجراتِ الفعليةِ في 2026-12-07 عبر tools/schema-drift/drift.mjs؛ ولا يُضافُ مدخلٌ بلا سببٍ مكتوب. البوّابةُ تُفشِلُ عندَ انحرافٍ جديدٍ غيرِ مُعلَنٍ فقط.",
+  "measuredAt": "2026-12-07",
+  "generator": "tools/schema-drift/drift.mjs",
+  "entries": [
+    {
+      "pair": "core↔move",
+      "table": "relationship",
+      "aspect": "column-default",
+      "key": "created_at",
+      "class": "intended",
+      "status": "accepted",
+      "reason": "توليد الوقت يقع في طبقة مختلفة: Core يضبطه في التطبيق وMove/Trust في القاعدة. سلوك الخدمة واحد، ولا يُوحَّد بلا قرار ملكية.",
+      "owner": null
+    },
+    {
+      "pair": "core↔move",
+      "table": "relationship",
+      "aspect": "column-default",
+      "key": "updated_at",
+      "class": "intended",
+      "status": "accepted",
+      "reason": "توليد الوقت يقع في طبقة مختلفة: Core يضبطه في التطبيق وMove/Trust في القاعدة. سلوك الخدمة واحد، ولا يُوحَّد بلا قرار ملكية.",
+      "owner": null
+    },
+    {
+      "pair": "core↔move",
+      "table": "relationship",
+      "aspect": "column",
+      "key": "city_id",
+      "class": "incomparable",
+      "status": "accepted",
+      "reason": "فرق نموذجي غير قابل للمقارنة حرفياً: عمود سياق محلي أو تسمية مفتاح تختلف بين المنتجات ولا تعبر العقد المشترك.",
+      "owner": null
+    },
+    {
+      "pair": "core↔move",
+      "table": "relationship",
+      "aspect": "index",
+      "key": "i:counterpart_person_id",
+      "class": "unintended",
+      "status": "debt",
+      "reason": "تباين تسمية/تغطية فهارس بين المخطّطين — لا يغيّر العقد لكنه يخالف قاعدة «منع التباعد غير المقصود»، فسُجِّل ديناً.",
+      "owner": "فريق Core"
+    },
+    {
+      "pair": "core↔move",
+      "table": "relationship",
+      "aspect": "trigger",
+      "key": "after:insert+update of state",
+      "class": "behavior-changing",
+      "status": "open-decision",
+      "reason": "مشغّل تتبّع انتقالات حالة العلاقة (insert/update of state) قائم في Move فقط — يغذّي الأحداث.",
+      "owner": "مالك"
+    },
+    {
+      "pair": "core↔move",
+      "table": "circle",
+      "aspect": "column-default",
+      "key": "created_at",
+      "class": "intended",
+      "status": "accepted",
+      "reason": "توليد الوقت يقع في طبقة مختلفة: Core يضبطه في التطبيق وMove/Trust في القاعدة. سلوك الخدمة واحد، ولا يُوحَّد بلا قرار ملكية.",
+      "owner": null
+    },
+    {
+      "pair": "core↔move",
+      "table": "circle",
+      "aspect": "column-default",
+      "key": "pk",
+      "class": "intended",
+      "status": "accepted",
+      "reason": "توليد الوقت يقع في طبقة مختلفة: Core يضبطه في التطبيق وMove/Trust في القاعدة. سلوك الخدمة واحد، ولا يُوحَّد بلا قرار ملكية.",
+      "owner": null
+    },
+    {
+      "pair": "core↔move",
+      "table": "circle",
+      "aspect": "column",
+      "key": "city_id",
+      "class": "incomparable",
+      "status": "accepted",
+      "reason": "فرق نموذجي غير قابل للمقارنة حرفياً: عمود سياق محلي أو تسمية مفتاح تختلف بين المنتجات ولا تعبر العقد المشترك.",
+      "owner": null
+    },
+    {
+      "pair": "core↔move",
+      "table": "circle",
+      "aspect": "column",
+      "key": "updated_at",
+      "class": "unintended",
+      "status": "debt",
+      "reason": "تباين غير مقصود في التمثيل الداخلي سُجِّل ديناً؛ يُعالَج في دفعة توحيد لاحقة، وليس بتغيير قيود الإنتاج.",
+      "owner": "فريق Core"
+    },
+    {
+      "pair": "core↔move",
+      "table": "circle",
+      "aspect": "index",
+      "key": "i:owner_person_id",
+      "class": "unintended",
+      "status": "debt",
+      "reason": "تباين تسمية/تغطية فهارس بين المخطّطين — لا يغيّر العقد لكنه يخالف قاعدة «منع التباعد غير المقصود»، فسُجِّل ديناً.",
+      "owner": "فريق Core"
+    },
+    {
+      "pair": "core↔move",
+      "table": "circle_member",
+      "aspect": "column-reference",
+      "key": "circle_id",
+      "class": "incomparable",
+      "status": "accepted",
+      "reason": "فرق نموذجي غير قابل للمقارنة حرفياً: عمود سياق محلي أو تسمية مفتاح تختلف بين المنتجات ولا تعبر العقد المشترك.",
+      "owner": null
+    },
+    {
+      "pair": "core↔move",
+      "table": "circle_member",
+      "aspect": "column-default",
+      "key": "invited_at",
+      "class": "intended",
+      "status": "accepted",
+      "reason": "توليد الوقت يقع في طبقة مختلفة: Core يضبطه في التطبيق وMove/Trust في القاعدة. سلوك الخدمة واحد، ولا يُوحَّد بلا قرار ملكية.",
+      "owner": null
+    },
+    {
+      "pair": "core↔move",
+      "table": "circle_member",
+      "aspect": "column",
+      "key": "city_id",
+      "class": "incomparable",
+      "status": "accepted",
+      "reason": "فرق نموذجي غير قابل للمقارنة حرفياً: عمود سياق محلي أو تسمية مفتاح تختلف بين المنتجات ولا تعبر العقد المشترك.",
+      "owner": null
+    },
+    {
+      "pair": "core↔move",
+      "table": "circle_member",
+      "aspect": "check",
+      "key": "status = 'invited' and expires_at is not null and joined_at ",
+      "class": "behavior-changing",
+      "status": "open-decision",
+      "reason": "شكل دعوة العضوية: Core يمنع expires_at في الحالة النشطة ويشترط joined_at، والطرف الآخر أخفّ — فرق سلوكي مقيس.",
+      "owner": "مالك"
+    },
+    {
+      "pair": "core↔move",
+      "table": "circle_member",
+      "aspect": "check",
+      "key": "status = 'invited' and expires_at is not null and joined_at ",
+      "class": "behavior-changing",
+      "status": "open-decision",
+      "reason": "شكل دعوة العضوية: Core يمنع expires_at في الحالة النشطة ويشترط joined_at، والطرف الآخر أخفّ — فرق سلوكي مقيس.",
+      "owner": "مالك"
+    },
+    {
+      "pair": "core↔move",
+      "table": "circle_member",
+      "aspect": "index",
+      "key": "i:invited_at,invited_by_person_id",
+      "class": "unintended",
+      "status": "debt",
+      "reason": "تباين تسمية/تغطية فهارس بين المخطّطين — لا يغيّر العقد لكنه يخالف قاعدة «منع التباعد غير المقصود»، فسُجِّل ديناً.",
+      "owner": "فريق Core"
+    },
+    {
+      "pair": "core↔move",
+      "table": "circle_member",
+      "aspect": "index",
+      "key": "i:member_person_id",
+      "class": "unintended",
+      "status": "debt",
+      "reason": "تباين تسمية/تغطية فهارس بين المخطّطين — لا يغيّر العقد لكنه يخالف قاعدة «منع التباعد غير المقصود»، فسُجِّل ديناً.",
+      "owner": "فريق Core"
+    },
+    {
+      "pair": "core↔move",
+      "table": "circle_member",
+      "aspect": "trigger",
+      "key": "after:delete",
+      "class": "behavior-changing",
+      "status": "open-decision",
+      "reason": "مشغّل تنظيف العضوية عند الحذف قائم في Move فقط.",
+      "owner": "مالك"
+    },
+    {
+      "pair": "core↔move",
+      "table": "consent_log",
+      "aspect": "column-reference",
+      "key": "circle_id",
+      "class": "incomparable",
+      "status": "accepted",
+      "reason": "فرق نموذجي غير قابل للمقارنة حرفياً: عمود سياق محلي أو تسمية مفتاح تختلف بين المنتجات ولا تعبر العقد المشترك.",
+      "owner": null
+    },
+    {
+      "pair": "core↔move",
+      "table": "consent_log",
+      "aspect": "column-default",
+      "key": "created_at",
+      "class": "intended",
+      "status": "accepted",
+      "reason": "توليد الوقت يقع في طبقة مختلفة: Core يضبطه في التطبيق وMove/Trust في القاعدة. سلوك الخدمة واحد، ولا يُوحَّد بلا قرار ملكية.",
+      "owner": null
+    },
+    {
+      "pair": "core↔move",
+      "table": "consent_log",
+      "aspect": "column-type",
+      "key": "pk",
+      "class": "incomparable",
+      "status": "accepted",
+      "reason": "فرق نموذجي غير قابل للمقارنة حرفياً: عمود سياق محلي أو تسمية مفتاح تختلف بين المنتجات ولا تعبر العقد المشترك.",
+      "owner": null
+    },
+    {
+      "pair": "core↔move",
+      "table": "consent_log",
+      "aspect": "column",
+      "key": "city_id",
+      "class": "incomparable",
+      "status": "accepted",
+      "reason": "فرق نموذجي غير قابل للمقارنة حرفياً: عمود سياق محلي أو تسمية مفتاح تختلف بين المنتجات ولا تعبر العقد المشترك.",
+      "owner": null
+    },
+    {
+      "pair": "core↔move",
+      "table": "consent_log",
+      "aspect": "check",
+      "key": "length btrim action > 0",
+      "class": "behavior-changing",
+      "status": "open-decision",
+      "reason": "تحقّق action: Move يعدّد القيم، والطرف الآخر يتحقّق من الطول فقط.",
+      "owner": "مالك"
+    },
+    {
+      "pair": "core↔move",
+      "table": "consent_log",
+      "aspect": "check",
+      "key": "action in 'circle.create' 'circle.delete' 'circle.invite' 'c",
+      "class": "behavior-changing",
+      "status": "open-decision",
+      "reason": "قائمة قيم consent_log.action: 16 قيمة محدّدة في Move مقابل تحقّق نصّي عام في الطرف الآخر — ملكية القيم لم تُحسم.",
+      "owner": "مالك"
+    },
+    {
+      "pair": "core↔move",
+      "table": "consent_log",
+      "aspect": "check",
+      "key": "action in 'circle.create' 'circle.delete' 'circle.invite' 'c",
+      "class": "behavior-changing",
+      "status": "open-decision",
+      "reason": "قائمة قيم consent_log.action: 16 قيمة محدّدة في Move مقابل تحقّق نصّي عام في الطرف الآخر — ملكية القيم لم تُحسم.",
+      "owner": "مالك"
+    },
+    {
+      "pair": "core↔move",
+      "table": "consent_log",
+      "aspect": "index",
+      "key": "i:actor_person_id,created_at",
+      "class": "unintended",
+      "status": "debt",
+      "reason": "تباين تسمية/تغطية فهارس بين المخطّطين — لا يغيّر العقد لكنه يخالف قاعدة «منع التباعد غير المقصود»، فسُجِّل ديناً.",
+      "owner": "فريق Core"
+    },
+    {
+      "pair": "core↔move",
+      "table": "consent_log",
+      "aspect": "index",
+      "key": "i:circle_id",
+      "class": "unintended",
+      "status": "debt",
+      "reason": "تباين تسمية/تغطية فهارس بين المخطّطين — لا يغيّر العقد لكنه يخالف قاعدة «منع التباعد غير المقصود»، فسُجِّل ديناً.",
+      "owner": "فريق Core"
+    },
+    {
+      "pair": "core↔move",
+      "table": "consent_log",
+      "aspect": "trigger",
+      "key": "before:delete+update",
+      "class": "behavior-changing",
+      "status": "open-decision",
+      "reason": "مشغّل منع تعديل سجل الموافقة (append-only) قائم في Move فقط؛ غيابه في الطرف الآخر يُضعف ضمان السجل.",
+      "owner": "مالك"
+    },
+    {
+      "pair": "core↔move",
+      "table": "endorsement",
+      "aspect": "column-default",
+      "key": "endorser_consented_at",
+      "class": "intended",
+      "status": "accepted",
+      "reason": "توليد الوقت يقع في طبقة مختلفة: Core يضبطه في التطبيق وMove/Trust في القاعدة. سلوك الخدمة واحد، ولا يُوحَّد بلا قرار ملكية.",
+      "owner": null
+    },
+    {
+      "pair": "core↔move",
+      "table": "endorsement",
+      "aspect": "column-default",
+      "key": "updated_at",
+      "class": "intended",
+      "status": "accepted",
+      "reason": "توليد الوقت يقع في طبقة مختلفة: Core يضبطه في التطبيق وMove/Trust في القاعدة. سلوك الخدمة واحد، ولا يُوحَّد بلا قرار ملكية.",
+      "owner": null
+    },
+    {
+      "pair": "core↔move",
+      "table": "endorsement",
+      "aspect": "column",
+      "key": "city_id",
+      "class": "incomparable",
+      "status": "accepted",
+      "reason": "فرق نموذجي غير قابل للمقارنة حرفياً: عمود سياق محلي أو تسمية مفتاح تختلف بين المنتجات ولا تعبر العقد المشترك.",
+      "owner": null
+    },
+    {
+      "pair": "core↔move",
+      "table": "endorsement",
+      "aspect": "column",
+      "key": "created_at",
+      "class": "unintended",
+      "status": "debt",
+      "reason": "تباين غير مقصود في التمثيل الداخلي سُجِّل ديناً؛ يُعالَج في دفعة توحيد لاحقة، وليس بتغيير قيود الإنتاج.",
+      "owner": "فريق Core"
+    },
+    {
+      "pair": "core↔move",
+      "table": "endorsement",
+      "aspect": "check",
+      "key": "subject_consented_at is null or subject_revoked_at is null",
+      "class": "behavior-changing",
+      "status": "open-decision",
+      "reason": "قيد تزكية: منع بقاء الموافقة والانصراف معاً — موجود في طرفٍ واحد.",
+      "owner": "مالك"
+    },
+    {
+      "pair": "core↔move",
+      "table": "endorsement",
+      "aspect": "index",
+      "key": "i:subject_person_id",
+      "class": "unintended",
+      "status": "debt",
+      "reason": "تباين تسمية/تغطية فهارس بين المخطّطين — لا يغيّر العقد لكنه يخالف قاعدة «منع التباعد غير المقصود»، فسُجِّل ديناً.",
+      "owner": "فريق Core"
+    },
+    {
+      "pair": "core↔move-pro",
+      "table": "relationship",
+      "aspect": "column-default",
+      "key": "created_at",
+      "class": "intended",
+      "status": "accepted",
+      "reason": "توليد الوقت يقع في طبقة مختلفة: Core يضبطه في التطبيق وMove/Trust في القاعدة. سلوك الخدمة واحد، ولا يُوحَّد بلا قرار ملكية.",
+      "owner": null
+    },
+    {
+      "pair": "core↔move-pro",
+      "table": "relationship",
+      "aspect": "column-default",
+      "key": "updated_at",
+      "class": "intended",
+      "status": "accepted",
+      "reason": "توليد الوقت يقع في طبقة مختلفة: Core يضبطه في التطبيق وMove/Trust في القاعدة. سلوك الخدمة واحد، ولا يُوحَّد بلا قرار ملكية.",
+      "owner": null
+    },
+    {
+      "pair": "core↔move-pro",
+      "table": "relationship",
+      "aspect": "column",
+      "key": "city_id",
+      "class": "incomparable",
+      "status": "accepted",
+      "reason": "فرق نموذجي غير قابل للمقارنة حرفياً: عمود سياق محلي أو تسمية مفتاح تختلف بين المنتجات ولا تعبر العقد المشترك.",
+      "owner": null
+    },
+    {
+      "pair": "core↔move-pro",
+      "table": "relationship",
+      "aspect": "index",
+      "key": "i:counterpart_person_id",
+      "class": "unintended",
+      "status": "debt",
+      "reason": "تباين تسمية/تغطية فهارس بين المخطّطين — لا يغيّر العقد لكنه يخالف قاعدة «منع التباعد غير المقصود»، فسُجِّل ديناً.",
+      "owner": "فريق Core"
+    },
+    {
+      "pair": "core↔move-pro",
+      "table": "relationship",
+      "aspect": "trigger",
+      "key": "after:insert+update of state",
+      "class": "behavior-changing",
+      "status": "open-decision",
+      "reason": "مشغّل تتبّع انتقالات حالة العلاقة (insert/update of state) قائم في Move فقط — يغذّي الأحداث.",
+      "owner": "مالك"
+    },
+    {
+      "pair": "core↔move-pro",
+      "table": "circle",
+      "aspect": "column-default",
+      "key": "created_at",
+      "class": "intended",
+      "status": "accepted",
+      "reason": "توليد الوقت يقع في طبقة مختلفة: Core يضبطه في التطبيق وMove/Trust في القاعدة. سلوك الخدمة واحد، ولا يُوحَّد بلا قرار ملكية.",
+      "owner": null
+    },
+    {
+      "pair": "core↔move-pro",
+      "table": "circle",
+      "aspect": "column-default",
+      "key": "pk",
+      "class": "intended",
+      "status": "accepted",
+      "reason": "توليد الوقت يقع في طبقة مختلفة: Core يضبطه في التطبيق وMove/Trust في القاعدة. سلوك الخدمة واحد، ولا يُوحَّد بلا قرار ملكية.",
+      "owner": null
+    },
+    {
+      "pair": "core↔move-pro",
+      "table": "circle",
+      "aspect": "column",
+      "key": "city_id",
+      "class": "incomparable",
+      "status": "accepted",
+      "reason": "فرق نموذجي غير قابل للمقارنة حرفياً: عمود سياق محلي أو تسمية مفتاح تختلف بين المنتجات ولا تعبر العقد المشترك.",
+      "owner": null
+    },
+    {
+      "pair": "core↔move-pro",
+      "table": "circle",
+      "aspect": "column",
+      "key": "updated_at",
+      "class": "unintended",
+      "status": "debt",
+      "reason": "تباين غير مقصود في التمثيل الداخلي سُجِّل ديناً؛ يُعالَج في دفعة توحيد لاحقة، وليس بتغيير قيود الإنتاج.",
+      "owner": "فريق Core"
+    },
+    {
+      "pair": "core↔move-pro",
+      "table": "circle",
+      "aspect": "index",
+      "key": "i:owner_person_id",
+      "class": "unintended",
+      "status": "debt",
+      "reason": "تباين تسمية/تغطية فهارس بين المخطّطين — لا يغيّر العقد لكنه يخالف قاعدة «منع التباعد غير المقصود»، فسُجِّل ديناً.",
+      "owner": "فريق Core"
+    },
+    {
+      "pair": "core↔move-pro",
+      "table": "circle_member",
+      "aspect": "column-reference",
+      "key": "circle_id",
+      "class": "incomparable",
+      "status": "accepted",
+      "reason": "فرق نموذجي غير قابل للمقارنة حرفياً: عمود سياق محلي أو تسمية مفتاح تختلف بين المنتجات ولا تعبر العقد المشترك.",
+      "owner": null
+    },
+    {
+      "pair": "core↔move-pro",
+      "table": "circle_member",
+      "aspect": "column-default",
+      "key": "invited_at",
+      "class": "intended",
+      "status": "accepted",
+      "reason": "توليد الوقت يقع في طبقة مختلفة: Core يضبطه في التطبيق وMove/Trust في القاعدة. سلوك الخدمة واحد، ولا يُوحَّد بلا قرار ملكية.",
+      "owner": null
+    },
+    {
+      "pair": "core↔move-pro",
+      "table": "circle_member",
+      "aspect": "column",
+      "key": "city_id",
+      "class": "incomparable",
+      "status": "accepted",
+      "reason": "فرق نموذجي غير قابل للمقارنة حرفياً: عمود سياق محلي أو تسمية مفتاح تختلف بين المنتجات ولا تعبر العقد المشترك.",
+      "owner": null
+    },
+    {
+      "pair": "core↔move-pro",
+      "table": "circle_member",
+      "aspect": "check",
+      "key": "status = 'invited' and expires_at is not null and joined_at ",
+      "class": "behavior-changing",
+      "status": "open-decision",
+      "reason": "شكل دعوة العضوية: Core يمنع expires_at في الحالة النشطة ويشترط joined_at، والطرف الآخر أخفّ — فرق سلوكي مقيس.",
+      "owner": "مالك"
+    },
+    {
+      "pair": "core↔move-pro",
+      "table": "circle_member",
+      "aspect": "check",
+      "key": "status = 'invited' and expires_at is not null and joined_at ",
+      "class": "behavior-changing",
+      "status": "open-decision",
+      "reason": "شكل دعوة العضوية: Core يمنع expires_at في الحالة النشطة ويشترط joined_at، والطرف الآخر أخفّ — فرق سلوكي مقيس.",
+      "owner": "مالك"
+    },
+    {
+      "pair": "core↔move-pro",
+      "table": "circle_member",
+      "aspect": "index",
+      "key": "i:invited_at,invited_by_person_id",
+      "class": "unintended",
+      "status": "debt",
+      "reason": "تباين تسمية/تغطية فهارس بين المخطّطين — لا يغيّر العقد لكنه يخالف قاعدة «منع التباعد غير المقصود»، فسُجِّل ديناً.",
+      "owner": "فريق Core"
+    },
+    {
+      "pair": "core↔move-pro",
+      "table": "circle_member",
+      "aspect": "index",
+      "key": "i:member_person_id",
+      "class": "unintended",
+      "status": "debt",
+      "reason": "تباين تسمية/تغطية فهارس بين المخطّطين — لا يغيّر العقد لكنه يخالف قاعدة «منع التباعد غير المقصود»، فسُجِّل ديناً.",
+      "owner": "فريق Core"
+    },
+    {
+      "pair": "core↔move-pro",
+      "table": "circle_member",
+      "aspect": "trigger",
+      "key": "after:delete",
+      "class": "behavior-changing",
+      "status": "open-decision",
+      "reason": "مشغّل تنظيف العضوية عند الحذف قائم في Move فقط.",
+      "owner": "مالك"
+    },
+    {
+      "pair": "core↔move-pro",
+      "table": "consent_log",
+      "aspect": "column-reference",
+      "key": "circle_id",
+      "class": "incomparable",
+      "status": "accepted",
+      "reason": "فرق نموذجي غير قابل للمقارنة حرفياً: عمود سياق محلي أو تسمية مفتاح تختلف بين المنتجات ولا تعبر العقد المشترك.",
+      "owner": null
+    },
+    {
+      "pair": "core↔move-pro",
+      "table": "consent_log",
+      "aspect": "column-default",
+      "key": "created_at",
+      "class": "intended",
+      "status": "accepted",
+      "reason": "توليد الوقت يقع في طبقة مختلفة: Core يضبطه في التطبيق وMove/Trust في القاعدة. سلوك الخدمة واحد، ولا يُوحَّد بلا قرار ملكية.",
+      "owner": null
+    },
+    {
+      "pair": "core↔move-pro",
+      "table": "consent_log",
+      "aspect": "column-type",
+      "key": "pk",
+      "class": "incomparable",
+      "status": "accepted",
+      "reason": "فرق نموذجي غير قابل للمقارنة حرفياً: عمود سياق محلي أو تسمية مفتاح تختلف بين المنتجات ولا تعبر العقد المشترك.",
+      "owner": null
+    },
+    {
+      "pair": "core↔move-pro",
+      "table": "consent_log",
+      "aspect": "column",
+      "key": "city_id",
+      "class": "incomparable",
+      "status": "accepted",
+      "reason": "فرق نموذجي غير قابل للمقارنة حرفياً: عمود سياق محلي أو تسمية مفتاح تختلف بين المنتجات ولا تعبر العقد المشترك.",
+      "owner": null
+    },
+    {
+      "pair": "core↔move-pro",
+      "table": "consent_log",
+      "aspect": "check",
+      "key": "length btrim action > 0",
+      "class": "behavior-changing",
+      "status": "open-decision",
+      "reason": "تحقّق action: Move يعدّد القيم، والطرف الآخر يتحقّق من الطول فقط.",
+      "owner": "مالك"
+    },
+    {
+      "pair": "core↔move-pro",
+      "table": "consent_log",
+      "aspect": "check",
+      "key": "action in 'circle.create' 'circle.delete' 'circle.invite' 'c",
+      "class": "behavior-changing",
+      "status": "open-decision",
+      "reason": "قائمة قيم consent_log.action: 16 قيمة محدّدة في Move مقابل تحقّق نصّي عام في الطرف الآخر — ملكية القيم لم تُحسم.",
+      "owner": "مالك"
+    },
+    {
+      "pair": "core↔move-pro",
+      "table": "consent_log",
+      "aspect": "check",
+      "key": "action in 'circle.create' 'circle.delete' 'circle.invite' 'c",
+      "class": "behavior-changing",
+      "status": "open-decision",
+      "reason": "قائمة قيم consent_log.action: 16 قيمة محدّدة في Move مقابل تحقّق نصّي عام في الطرف الآخر — ملكية القيم لم تُحسم.",
+      "owner": "مالك"
+    },
+    {
+      "pair": "core↔move-pro",
+      "table": "consent_log",
+      "aspect": "index",
+      "key": "i:actor_person_id,created_at",
+      "class": "unintended",
+      "status": "debt",
+      "reason": "تباين تسمية/تغطية فهارس بين المخطّطين — لا يغيّر العقد لكنه يخالف قاعدة «منع التباعد غير المقصود»، فسُجِّل ديناً.",
+      "owner": "فريق Core"
+    },
+    {
+      "pair": "core↔move-pro",
+      "table": "consent_log",
+      "aspect": "index",
+      "key": "i:circle_id",
+      "class": "unintended",
+      "status": "debt",
+      "reason": "تباين تسمية/تغطية فهارس بين المخطّطين — لا يغيّر العقد لكنه يخالف قاعدة «منع التباعد غير المقصود»، فسُجِّل ديناً.",
+      "owner": "فريق Core"
+    },
+    {
+      "pair": "core↔move-pro",
+      "table": "consent_log",
+      "aspect": "trigger",
+      "key": "before:delete+update",
+      "class": "behavior-changing",
+      "status": "open-decision",
+      "reason": "مشغّل منع تعديل سجل الموافقة (append-only) قائم في Move فقط؛ غيابه في الطرف الآخر يُضعف ضمان السجل.",
+      "owner": "مالك"
+    },
+    {
+      "pair": "core↔move-pro",
+      "table": "endorsement",
+      "aspect": "column-default",
+      "key": "endorser_consented_at",
+      "class": "intended",
+      "status": "accepted",
+      "reason": "توليد الوقت يقع في طبقة مختلفة: Core يضبطه في التطبيق وMove/Trust في القاعدة. سلوك الخدمة واحد، ولا يُوحَّد بلا قرار ملكية.",
+      "owner": null
+    },
+    {
+      "pair": "core↔move-pro",
+      "table": "endorsement",
+      "aspect": "column-default",
+      "key": "updated_at",
+      "class": "intended",
+      "status": "accepted",
+      "reason": "توليد الوقت يقع في طبقة مختلفة: Core يضبطه في التطبيق وMove/Trust في القاعدة. سلوك الخدمة واحد، ولا يُوحَّد بلا قرار ملكية.",
+      "owner": null
+    },
+    {
+      "pair": "core↔move-pro",
+      "table": "endorsement",
+      "aspect": "column",
+      "key": "city_id",
+      "class": "incomparable",
+      "status": "accepted",
+      "reason": "فرق نموذجي غير قابل للمقارنة حرفياً: عمود سياق محلي أو تسمية مفتاح تختلف بين المنتجات ولا تعبر العقد المشترك.",
+      "owner": null
+    },
+    {
+      "pair": "core↔move-pro",
+      "table": "endorsement",
+      "aspect": "column",
+      "key": "created_at",
+      "class": "unintended",
+      "status": "debt",
+      "reason": "تباين غير مقصود في التمثيل الداخلي سُجِّل ديناً؛ يُعالَج في دفعة توحيد لاحقة، وليس بتغيير قيود الإنتاج.",
+      "owner": "فريق Core"
+    },
+    {
+      "pair": "core↔move-pro",
+      "table": "endorsement",
+      "aspect": "check",
+      "key": "subject_consented_at is null or subject_revoked_at is null",
+      "class": "behavior-changing",
+      "status": "open-decision",
+      "reason": "قيد تزكية: منع بقاء الموافقة والانصراف معاً — موجود في طرفٍ واحد.",
+      "owner": "مالك"
+    },
+    {
+      "pair": "core↔move-pro",
+      "table": "endorsement",
+      "aspect": "index",
+      "key": "i:subject_person_id",
+      "class": "unintended",
+      "status": "debt",
+      "reason": "تباين تسمية/تغطية فهارس بين المخطّطين — لا يغيّر العقد لكنه يخالف قاعدة «منع التباعد غير المقصود»، فسُجِّل ديناً.",
+      "owner": "فريق Core"
+    },
+    {
+      "pair": "core↔trust",
+      "table": "relationship",
+      "aspect": "column-default",
+      "key": "created_at",
+      "class": "intended",
+      "status": "accepted",
+      "reason": "توليد الوقت يقع في طبقة مختلفة: Core يضبطه في التطبيق وMove/Trust في القاعدة. سلوك الخدمة واحد، ولا يُوحَّد بلا قرار ملكية.",
+      "owner": null
+    },
+    {
+      "pair": "core↔trust",
+      "table": "relationship",
+      "aspect": "column-default",
+      "key": "updated_at",
+      "class": "intended",
+      "status": "accepted",
+      "reason": "توليد الوقت يقع في طبقة مختلفة: Core يضبطه في التطبيق وMove/Trust في القاعدة. سلوك الخدمة واحد، ولا يُوحَّد بلا قرار ملكية.",
+      "owner": null
+    },
+    {
+      "pair": "core↔trust",
+      "table": "relationship",
+      "aspect": "index",
+      "key": "i:counterpart_person_id",
+      "class": "unintended",
+      "status": "debt",
+      "reason": "تباين تسمية/تغطية فهارس بين المخطّطين — لا يغيّر العقد لكنه يخالف قاعدة «منع التباعد غير المقصود»، فسُجِّل ديناً.",
+      "owner": "فريق Core"
+    },
+    {
+      "pair": "core↔trust",
+      "table": "circle",
+      "aspect": "column-default",
+      "key": "created_at",
+      "class": "intended",
+      "status": "accepted",
+      "reason": "توليد الوقت يقع في طبقة مختلفة: Core يضبطه في التطبيق وMove/Trust في القاعدة. سلوك الخدمة واحد، ولا يُوحَّد بلا قرار ملكية.",
+      "owner": null
+    },
+    {
+      "pair": "core↔trust",
+      "table": "circle",
+      "aspect": "column-default",
+      "key": "pk",
+      "class": "intended",
+      "status": "accepted",
+      "reason": "توليد الوقت يقع في طبقة مختلفة: Core يضبطه في التطبيق وMove/Trust في القاعدة. سلوك الخدمة واحد، ولا يُوحَّد بلا قرار ملكية.",
+      "owner": null
+    },
+    {
+      "pair": "core↔trust",
+      "table": "circle",
+      "aspect": "column",
+      "key": "updated_at",
+      "class": "unintended",
+      "status": "debt",
+      "reason": "تباين غير مقصود في التمثيل الداخلي سُجِّل ديناً؛ يُعالَج في دفعة توحيد لاحقة، وليس بتغيير قيود الإنتاج.",
+      "owner": "فريق Core"
+    },
+    {
+      "pair": "core↔trust",
+      "table": "circle_member",
+      "aspect": "column-reference",
+      "key": "circle_id",
+      "class": "incomparable",
+      "status": "accepted",
+      "reason": "فرق نموذجي غير قابل للمقارنة حرفياً: عمود سياق محلي أو تسمية مفتاح تختلف بين المنتجات ولا تعبر العقد المشترك.",
+      "owner": null
+    },
+    {
+      "pair": "core↔trust",
+      "table": "circle_member",
+      "aspect": "column-default",
+      "key": "invited_at",
+      "class": "intended",
+      "status": "accepted",
+      "reason": "توليد الوقت يقع في طبقة مختلفة: Core يضبطه في التطبيق وMove/Trust في القاعدة. سلوك الخدمة واحد، ولا يُوحَّد بلا قرار ملكية.",
+      "owner": null
+    },
+    {
+      "pair": "core↔trust",
+      "table": "circle_member",
+      "aspect": "check",
+      "key": "status = 'invited' and expires_at is not null and joined_at ",
+      "class": "behavior-changing",
+      "status": "open-decision",
+      "reason": "شكل دعوة العضوية: Core يمنع expires_at في الحالة النشطة ويشترط joined_at، والطرف الآخر أخفّ — فرق سلوكي مقيس.",
+      "owner": "مالك"
+    },
+    {
+      "pair": "core↔trust",
+      "table": "circle_member",
+      "aspect": "check",
+      "key": "status = 'invited' and expires_at is not null and joined_at ",
+      "class": "behavior-changing",
+      "status": "open-decision",
+      "reason": "شكل دعوة العضوية: Core يمنع expires_at في الحالة النشطة ويشترط joined_at، والطرف الآخر أخفّ — فرق سلوكي مقيس.",
+      "owner": "مالك"
+    },
+    {
+      "pair": "core↔trust",
+      "table": "circle_member",
+      "aspect": "index",
+      "key": "i:invited_at,invited_by_person_id",
+      "class": "unintended",
+      "status": "debt",
+      "reason": "تباين تسمية/تغطية فهارس بين المخطّطين — لا يغيّر العقد لكنه يخالف قاعدة «منع التباعد غير المقصود»، فسُجِّل ديناً.",
+      "owner": "فريق Core"
+    },
+    {
+      "pair": "core↔trust",
+      "table": "consent_log",
+      "aspect": "column-reference",
+      "key": "circle_id",
+      "class": "incomparable",
+      "status": "accepted",
+      "reason": "فرق نموذجي غير قابل للمقارنة حرفياً: عمود سياق محلي أو تسمية مفتاح تختلف بين المنتجات ولا تعبر العقد المشترك.",
+      "owner": null
+    },
+    {
+      "pair": "core↔trust",
+      "table": "consent_log",
+      "aspect": "column-default",
+      "key": "created_at",
+      "class": "intended",
+      "status": "accepted",
+      "reason": "توليد الوقت يقع في طبقة مختلفة: Core يضبطه في التطبيق وMove/Trust في القاعدة. سلوك الخدمة واحد، ولا يُوحَّد بلا قرار ملكية.",
+      "owner": null
+    },
+    {
+      "pair": "core↔trust",
+      "table": "consent_log",
+      "aspect": "column-type",
+      "key": "pk",
+      "class": "incomparable",
+      "status": "accepted",
+      "reason": "فرق نموذجي غير قابل للمقارنة حرفياً: عمود سياق محلي أو تسمية مفتاح تختلف بين المنتجات ولا تعبر العقد المشترك.",
+      "owner": null
+    },
+    {
+      "pair": "core↔trust",
+      "table": "consent_log",
+      "aspect": "check",
+      "key": "length btrim action > 0",
+      "class": "behavior-changing",
+      "status": "open-decision",
+      "reason": "تحقّق action: Move يعدّد القيم، والطرف الآخر يتحقّق من الطول فقط.",
+      "owner": "مالك"
+    },
+    {
+      "pair": "core↔trust",
+      "table": "consent_log",
+      "aspect": "index",
+      "key": "i:circle_id",
+      "class": "unintended",
+      "status": "debt",
+      "reason": "تباين تسمية/تغطية فهارس بين المخطّطين — لا يغيّر العقد لكنه يخالف قاعدة «منع التباعد غير المقصود»، فسُجِّل ديناً.",
+      "owner": "فريق Core"
+    },
+    {
+      "pair": "core↔trust",
+      "table": "endorsement",
+      "aspect": "column-default",
+      "key": "endorser_consented_at",
+      "class": "intended",
+      "status": "accepted",
+      "reason": "توليد الوقت يقع في طبقة مختلفة: Core يضبطه في التطبيق وMove/Trust في القاعدة. سلوك الخدمة واحد، ولا يُوحَّد بلا قرار ملكية.",
+      "owner": null
+    },
+    {
+      "pair": "core↔trust",
+      "table": "endorsement",
+      "aspect": "column-default",
+      "key": "updated_at",
+      "class": "intended",
+      "status": "accepted",
+      "reason": "توليد الوقت يقع في طبقة مختلفة: Core يضبطه في التطبيق وMove/Trust في القاعدة. سلوك الخدمة واحد، ولا يُوحَّد بلا قرار ملكية.",
+      "owner": null
+    },
+    {
+      "pair": "core↔trust",
+      "table": "endorsement",
+      "aspect": "column",
+      "key": "created_at",
+      "class": "unintended",
+      "status": "debt",
+      "reason": "تباين غير مقصود في التمثيل الداخلي سُجِّل ديناً؛ يُعالَج في دفعة توحيد لاحقة، وليس بتغيير قيود الإنتاج.",
+      "owner": "فريق Core"
+    },
+    {
+      "pair": "core↔trust",
+      "table": "endorsement",
+      "aspect": "check",
+      "key": "subject_consented_at is null or subject_revoked_at is null",
+      "class": "behavior-changing",
+      "status": "open-decision",
+      "reason": "قيد تزكية: منع بقاء الموافقة والانصراف معاً — موجود في طرفٍ واحد.",
+      "owner": "مالك"
+    },
+    {
+      "pair": "move↔trust",
+      "table": "relationship",
+      "aspect": "column",
+      "key": "city_id",
+      "class": "incomparable",
+      "status": "accepted",
+      "reason": "فرق نموذجي غير قابل للمقارنة حرفياً: عمود سياق محلي أو تسمية مفتاح تختلف بين المنتجات ولا تعبر العقد المشترك.",
+      "owner": null
+    },
+    {
+      "pair": "move↔trust",
+      "table": "relationship",
+      "aspect": "trigger",
+      "key": "after:insert+update of state",
+      "class": "behavior-changing",
+      "status": "open-decision",
+      "reason": "مشغّل تتبّع انتقالات حالة العلاقة (insert/update of state) قائم في Move فقط — يغذّي الأحداث.",
+      "owner": "مالك"
+    },
+    {
+      "pair": "move↔trust",
+      "table": "circle",
+      "aspect": "column",
+      "key": "city_id",
+      "class": "incomparable",
+      "status": "accepted",
+      "reason": "فرق نموذجي غير قابل للمقارنة حرفياً: عمود سياق محلي أو تسمية مفتاح تختلف بين المنتجات ولا تعبر العقد المشترك.",
+      "owner": null
+    },
+    {
+      "pair": "move↔trust",
+      "table": "circle",
+      "aspect": "index",
+      "key": "i:owner_person_id",
+      "class": "unintended",
+      "status": "debt",
+      "reason": "تباين تسمية/تغطية فهارس بين المخطّطين — لا يغيّر العقد لكنه يخالف قاعدة «منع التباعد غير المقصود»، فسُجِّل ديناً.",
+      "owner": "فريق Core"
+    },
+    {
+      "pair": "move↔trust",
+      "table": "circle_member",
+      "aspect": "column",
+      "key": "city_id",
+      "class": "incomparable",
+      "status": "accepted",
+      "reason": "فرق نموذجي غير قابل للمقارنة حرفياً: عمود سياق محلي أو تسمية مفتاح تختلف بين المنتجات ولا تعبر العقد المشترك.",
+      "owner": null
+    },
+    {
+      "pair": "move↔trust",
+      "table": "circle_member",
+      "aspect": "index",
+      "key": "i:member_person_id",
+      "class": "unintended",
+      "status": "debt",
+      "reason": "تباين تسمية/تغطية فهارس بين المخطّطين — لا يغيّر العقد لكنه يخالف قاعدة «منع التباعد غير المقصود»، فسُجِّل ديناً.",
+      "owner": "فريق Core"
+    },
+    {
+      "pair": "move↔trust",
+      "table": "circle_member",
+      "aspect": "trigger",
+      "key": "after:delete",
+      "class": "behavior-changing",
+      "status": "open-decision",
+      "reason": "مشغّل تنظيف العضوية عند الحذف قائم في Move فقط.",
+      "owner": "مالك"
+    },
+    {
+      "pair": "move↔trust",
+      "table": "consent_log",
+      "aspect": "column",
+      "key": "city_id",
+      "class": "incomparable",
+      "status": "accepted",
+      "reason": "فرق نموذجي غير قابل للمقارنة حرفياً: عمود سياق محلي أو تسمية مفتاح تختلف بين المنتجات ولا تعبر العقد المشترك.",
+      "owner": null
+    },
+    {
+      "pair": "move↔trust",
+      "table": "consent_log",
+      "aspect": "column-type",
+      "key": "pk",
+      "class": "incomparable",
+      "status": "accepted",
+      "reason": "فرق نموذجي غير قابل للمقارنة حرفياً: عمود سياق محلي أو تسمية مفتاح تختلف بين المنتجات ولا تعبر العقد المشترك.",
+      "owner": null
+    },
+    {
+      "pair": "move↔trust",
+      "table": "consent_log",
+      "aspect": "check",
+      "key": "action in 'circle.create' 'circle.delete' 'circle.invite' 'c",
+      "class": "behavior-changing",
+      "status": "open-decision",
+      "reason": "قائمة قيم consent_log.action: 16 قيمة محدّدة في Move مقابل تحقّق نصّي عام في الطرف الآخر — ملكية القيم لم تُحسم.",
+      "owner": "مالك"
+    },
+    {
+      "pair": "move↔trust",
+      "table": "consent_log",
+      "aspect": "check",
+      "key": "action in 'circle.create' 'circle.delete' 'circle.invite' 'c",
+      "class": "behavior-changing",
+      "status": "open-decision",
+      "reason": "قائمة قيم consent_log.action: 16 قيمة محدّدة في Move مقابل تحقّق نصّي عام في الطرف الآخر — ملكية القيم لم تُحسم.",
+      "owner": "مالك"
+    },
+    {
+      "pair": "move↔trust",
+      "table": "consent_log",
+      "aspect": "index",
+      "key": "i:actor_person_id,created_at",
+      "class": "unintended",
+      "status": "debt",
+      "reason": "تباين تسمية/تغطية فهارس بين المخطّطين — لا يغيّر العقد لكنه يخالف قاعدة «منع التباعد غير المقصود»، فسُجِّل ديناً.",
+      "owner": "فريق Core"
+    },
+    {
+      "pair": "move↔trust",
+      "table": "consent_log",
+      "aspect": "trigger",
+      "key": "before:delete+update",
+      "class": "behavior-changing",
+      "status": "open-decision",
+      "reason": "مشغّل منع تعديل سجل الموافقة (append-only) قائم في Move فقط؛ غيابه في الطرف الآخر يُضعف ضمان السجل.",
+      "owner": "مالك"
+    },
+    {
+      "pair": "move↔trust",
+      "table": "endorsement",
+      "aspect": "column",
+      "key": "city_id",
+      "class": "incomparable",
+      "status": "accepted",
+      "reason": "فرق نموذجي غير قابل للمقارنة حرفياً: عمود سياق محلي أو تسمية مفتاح تختلف بين المنتجات ولا تعبر العقد المشترك.",
+      "owner": null
+    },
+    {
+      "pair": "move↔trust",
+      "table": "endorsement",
+      "aspect": "index",
+      "key": "i:subject_person_id",
+      "class": "unintended",
+      "status": "debt",
+      "reason": "تباين تسمية/تغطية فهارس بين المخطّطين — لا يغيّر العقد لكنه يخالف قاعدة «منع التباعد غير المقصود»، فسُجِّل ديناً.",
+      "owner": "فريق Core"
+    },
+    {
+      "pair": "move-pro↔trust",
+      "table": "relationship",
+      "aspect": "column",
+      "key": "city_id",
+      "class": "incomparable",
+      "status": "accepted",
+      "reason": "فرق نموذجي غير قابل للمقارنة حرفياً: عمود سياق محلي أو تسمية مفتاح تختلف بين المنتجات ولا تعبر العقد المشترك.",
+      "owner": null
+    },
+    {
+      "pair": "move-pro↔trust",
+      "table": "relationship",
+      "aspect": "trigger",
+      "key": "after:insert+update of state",
+      "class": "behavior-changing",
+      "status": "open-decision",
+      "reason": "مشغّل تتبّع انتقالات حالة العلاقة (insert/update of state) قائم في Move فقط — يغذّي الأحداث.",
+      "owner": "مالك"
+    },
+    {
+      "pair": "move-pro↔trust",
+      "table": "circle",
+      "aspect": "column",
+      "key": "city_id",
+      "class": "incomparable",
+      "status": "accepted",
+      "reason": "فرق نموذجي غير قابل للمقارنة حرفياً: عمود سياق محلي أو تسمية مفتاح تختلف بين المنتجات ولا تعبر العقد المشترك.",
+      "owner": null
+    },
+    {
+      "pair": "move-pro↔trust",
+      "table": "circle",
+      "aspect": "index",
+      "key": "i:owner_person_id",
+      "class": "unintended",
+      "status": "debt",
+      "reason": "تباين تسمية/تغطية فهارس بين المخطّطين — لا يغيّر العقد لكنه يخالف قاعدة «منع التباعد غير المقصود»، فسُجِّل ديناً.",
+      "owner": "فريق Core"
+    },
+    {
+      "pair": "move-pro↔trust",
+      "table": "circle_member",
+      "aspect": "column",
+      "key": "city_id",
+      "class": "incomparable",
+      "status": "accepted",
+      "reason": "فرق نموذجي غير قابل للمقارنة حرفياً: عمود سياق محلي أو تسمية مفتاح تختلف بين المنتجات ولا تعبر العقد المشترك.",
+      "owner": null
+    },
+    {
+      "pair": "move-pro↔trust",
+      "table": "circle_member",
+      "aspect": "index",
+      "key": "i:member_person_id",
+      "class": "unintended",
+      "status": "debt",
+      "reason": "تباين تسمية/تغطية فهارس بين المخطّطين — لا يغيّر العقد لكنه يخالف قاعدة «منع التباعد غير المقصود»، فسُجِّل ديناً.",
+      "owner": "فريق Core"
+    },
+    {
+      "pair": "move-pro↔trust",
+      "table": "circle_member",
+      "aspect": "trigger",
+      "key": "after:delete",
+      "class": "behavior-changing",
+      "status": "open-decision",
+      "reason": "مشغّل تنظيف العضوية عند الحذف قائم في Move فقط.",
+      "owner": "مالك"
+    },
+    {
+      "pair": "move-pro↔trust",
+      "table": "consent_log",
+      "aspect": "column",
+      "key": "city_id",
+      "class": "incomparable",
+      "status": "accepted",
+      "reason": "فرق نموذجي غير قابل للمقارنة حرفياً: عمود سياق محلي أو تسمية مفتاح تختلف بين المنتجات ولا تعبر العقد المشترك.",
+      "owner": null
+    },
+    {
+      "pair": "move-pro↔trust",
+      "table": "consent_log",
+      "aspect": "column-type",
+      "key": "pk",
+      "class": "incomparable",
+      "status": "accepted",
+      "reason": "فرق نموذجي غير قابل للمقارنة حرفياً: عمود سياق محلي أو تسمية مفتاح تختلف بين المنتجات ولا تعبر العقد المشترك.",
+      "owner": null
+    },
+    {
+      "pair": "move-pro↔trust",
+      "table": "consent_log",
+      "aspect": "check",
+      "key": "action in 'circle.create' 'circle.delete' 'circle.invite' 'c",
+      "class": "behavior-changing",
+      "status": "open-decision",
+      "reason": "قائمة قيم consent_log.action: 16 قيمة محدّدة في Move مقابل تحقّق نصّي عام في الطرف الآخر — ملكية القيم لم تُحسم.",
+      "owner": "مالك"
+    },
+    {
+      "pair": "move-pro↔trust",
+      "table": "consent_log",
+      "aspect": "check",
+      "key": "action in 'circle.create' 'circle.delete' 'circle.invite' 'c",
+      "class": "behavior-changing",
+      "status": "open-decision",
+      "reason": "قائمة قيم consent_log.action: 16 قيمة محدّدة في Move مقابل تحقّق نصّي عام في الطرف الآخر — ملكية القيم لم تُحسم.",
+      "owner": "مالك"
+    },
+    {
+      "pair": "move-pro↔trust",
+      "table": "consent_log",
+      "aspect": "index",
+      "key": "i:actor_person_id,created_at",
+      "class": "unintended",
+      "status": "debt",
+      "reason": "تباين تسمية/تغطية فهارس بين المخطّطين — لا يغيّر العقد لكنه يخالف قاعدة «منع التباعد غير المقصود»، فسُجِّل ديناً.",
+      "owner": "فريق Core"
+    },
+    {
+      "pair": "move-pro↔trust",
+      "table": "consent_log",
+      "aspect": "trigger",
+      "key": "before:delete+update",
+      "class": "behavior-changing",
+      "status": "open-decision",
+      "reason": "مشغّل منع تعديل سجل الموافقة (append-only) قائم في Move فقط؛ غيابه في الطرف الآخر يُضعف ضمان السجل.",
+      "owner": "مالك"
+    },
+    {
+      "pair": "move-pro↔trust",
+      "table": "endorsement",
+      "aspect": "column",
+      "key": "city_id",
+      "class": "incomparable",
+      "status": "accepted",
+      "reason": "فرق نموذجي غير قابل للمقارنة حرفياً: عمود سياق محلي أو تسمية مفتاح تختلف بين المنتجات ولا تعبر العقد المشترك.",
+      "owner": null
+    },
+    {
+      "pair": "move-pro↔trust",
+      "table": "endorsement",
+      "aspect": "index",
+      "key": "i:subject_person_id",
+      "class": "unintended",
+      "status": "debt",
+      "reason": "تباين تسمية/تغطية فهارس بين المخطّطين — لا يغيّر العقد لكنه يخالف قاعدة «منع التباعد غير المقصود»، فسُجِّل ديناً.",
+      "owner": "فريق Core"
+    }
+  ]
+}
