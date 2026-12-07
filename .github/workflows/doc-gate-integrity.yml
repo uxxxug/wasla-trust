@@ -23,6 +23,11 @@ permissions:
   actions: read
   checks: write
   pull-requests: read
+  # Private repository: listing commit statuses of the PR head (used to detect a
+  # status that impersonates a protected check name) is 403 for a job token
+  # without this scope. Public repositories allowed it anonymously; a private
+  # one does not. Read-only, job-scoped.
+  statuses: read
 
 concurrency:
   group: doc-gate-integrity-${{ github.event.workflow_run.head_sha }}
