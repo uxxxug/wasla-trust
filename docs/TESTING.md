@@ -16,6 +16,7 @@
 | حراسةُ مصدرِ الصفحةِ: لا نوافذَ `prompt`/`alert`/`confirm` حاجزة، قراءةُ `active_members` (لا `{found:false}` يُقرأُ نجاحاً)، طلبُ النظرةِ العامّةِ مرّةً واحدةً، وتغطيةُ كلِّ رمزِ خطأٍ يعيدُه الخادمُ بجملةٍ عربيّة | `tests/web-source.test.ts` | لا |
 | التسجيلُ التطويريُّ والبطاقةُ المحايدةُ عبرَ HTTP (S-8، H-3) | `tests/enrollment.test.ts` | لا |
 | حارسُ الحياد: لا مفرداتِ Move في `src/` | `tests/vocabulary.test.ts` | لا |
+| **كشفُ تباعُدِ المخطّطات (G-05 · المرحلة ٢):** هويّةٌ ⇒ لا فروق، عمودٌ جديدٌ ⇒ إفشال، تخفيفُ `CHECK` ⇒ كشف، غيابُ مشغّلٍ ⇒ كشف، مُعلَنٌ يمرّرُ مقابل تدهورٍ يُفشِل، فصلُ أدوارِ الأسماء (`identity_id` ↔ `user_id`)، وتشغيلٌ كاملٌ على مجلَّداتٍ مؤقّتة | `tests/tools/schema-drift.test.ts` | لا |
 | PostgreSQL (المخطّطُ وقيودُه والهجرات، وغيابُ أعمدةِ Move بعدَ `0002`) | `tests/pg/schema.test.ts` وغيرُه | **نعم** |
 | مخزنُ PostgreSQL: تطابقٌ تامٌّ مع الذاكرةِ في سيناريو كامل، الإرجاعُ عندَ فشلِ أيِّ عبارة، Fail-Closed بلا قاعدة، تطابقُ العباراتِ بين رمزٍ مجهولٍ وحاظر (S-2)، التسجيلُ وشواهدُ الرموز | `tests/pg/store.test.ts` | **نعم** |
 
@@ -35,6 +36,7 @@ DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:5432/trust \
 TRUST_REQUIRE_DATABASE=1 npm test               # مع قاعدة: لا تخطّي
 node scripts/db-migrate.mjs up && node scripts/db-migrate.mjs status
 node --test tools/doc-gate/                     # 57 اختباراً: المحرّك + المحقِّق المستقلّ + اتّساق البصمات
+node tools/schema-drift/drift.mjs --root …      # فحصُ التباعُد؛ السياسةُ في docs/governance/SCHEMA_DRIFT.md
 ```
 
 ## ٣. قاعدةُ التخطّي
