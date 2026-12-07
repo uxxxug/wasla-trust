@@ -509,7 +509,12 @@ export async function run({ roots, tables, allowlist }) {
   return { schemas, results, verdict: gateVerdict(results) };
 }
 
-export const _internals = { CLASSES, keyOf };
+/** مسارُ خطِّ الأساس: الافتراضيُّ هو الملفُّ المُلتزَم، ولا يُمرَّرُ `--allowlist` إلّا لتجربةٍ سلبيّة. */
+export function resolveAllowlistPath(explicit) {
+  return explicit ?? "tools/schema-drift/allowlist.json";
+}
+
+export const _internals = { CLASSES, keyOf, resolveAllowlistPath };
 
 if (process.argv[1] && process.argv[1].endsWith("drift.mjs")) {
   const args = process.argv.slice(2);
@@ -534,9 +539,12 @@ if (process.argv[1] && process.argv[1].endsWith("drift.mjs")) {
     }
   }
   const tablesCfg = JSON.parse(await readFile(tablesPath ?? "tools/schema-drift/tables.json", "utf8"));
-  const allowlist = allowlistPath
-    ? JSON.parse(await readFile(allowlistPath, "utf8"))
-    : { entries: [] };
+  // خطُّ الأساسِ الافتراضيُّ هو الملفُّ المُلتزَمُ في المستودع. البوّابةُ التي تُفشِلُ
+  // ما لم يُذكَرُ مسارُ أساسِها خطأٌ في التصميم: كان غيابُ `--allowlist` يُنتِجُ
+  // 118 «انحرافاً جديداً» زائفةً على مخطّطاتٍ لم تتغيّر.
+  const allowlist = JSON.parse(
+    await readFile(resolveAllowlistPath(allowlistPath), "utf8"),
+  );
   const { results, verdict } = await run({ roots, tables: tablesCfg.tables, allowlist });
 
   const byClass = {};
