@@ -8,7 +8,8 @@
     ],
     ".github/workflows/doc-gate-integrity.yml": [
       "0a3ea2a3456ac1ddec05c1fda481c466675c0740dfaf36243969c62fc9f3bfde",
-      "baf46b77ccc0758f9aa8ec2fa859c15eb0c500a37c38a6c571347ef6cb07d46e"
+      "baf46b77ccc0758f9aa8ec2fa859c15eb0c500a37c38a6c571347ef6cb07d46e",
+      "41b366c67187ea0e071cb68c2a2a0828d4741586bde2362a82cf9bc67f0836d1"
     ]
   },
   "genuine": {
