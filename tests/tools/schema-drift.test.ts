@@ -5,12 +5,13 @@
  * الحالة: منفَّذ. اختبارُ المستودعاتِ الحقيقيةِ يعملُ فقط عندَ ضبطِ
  *   `WASLA_SCHEMA_ROOTS=1` مع مساراتٍ موجودة؛ وإلّا يُتخطّى ويُذكرُ سببُه في التقرير.
  */
-import { mkdtemp, mkdir, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   _internals,
+  resolveAllowlistPath,
   classify,
   compareTables,
   extractSchema,
@@ -148,5 +149,25 @@ describe("schema-drift · التشغيلُ الكاملُ على مجلَّدا�
     expect(out.results.length).toBeGreaterThan(0);
     expect(out.results.every((f) => f.pair === "core↔move")).toBe(true);
     expect(_internals.CLASSES).toContain(out.results[0]!.class);
+  });
+});
+
+describe("schema-drift · خطُّ الأساس الافتراضي", () => {
+  it("يستعمل allowlist.json المُلتزَم متى لم يُمرَّر مسارٌ صريح", () => {
+    expect(resolveAllowlistPath(null)).toBe("tools/schema-drift/allowlist.json");
+    expect(resolveAllowlistPath(undefined)).toBe("tools/schema-drift/allowlist.json");
+    expect(resolveAllowlistPath("/tmp/x.json")).toBe("/tmp/x.json");
+  });
+
+  it("line الأساس المُلتزَم يحمل سببًا مكتوبًا وتصنيفًا صالحًا لكلِّ مدخل", async () => {
+    const raw = JSON.parse(
+      await readFile("tools/schema-drift/allowlist.json", "utf8"),
+    ) as { entries: Array<Record<string, string>> };
+    expect(raw.entries.length).toBeGreaterThanOrEqual(100);
+    for (const e of raw.entries) {
+      expect(_internals.CLASSES).toContain(e.class);
+      expect(e.pair && e.table && e.aspect && e.key).toBeTruthy();
+      expect((e.reason ?? "").length).toBeGreaterThanOrEqual(20);
+    }
   });
 });
