@@ -51,4 +51,5 @@ export function run(args: {
   tables: Record<string, Record<string, string>>;
   allowlist: { entries?: AllowEntry[] } | null;
 }): Promise<{ schemas: Record<string, unknown>; results: Finding[]; verdict: { ok: boolean; blocking: Finding[] } }>;
-export const _internals: { CLASSES: string[]; keyOf: (f: Finding) => string };
+export function resolveAllowlistPath(explicit?: string | null): string;
+export const _internals: { CLASSES: string[]; keyOf: (f: Finding) => string; resolveAllowlistPath: typeof resolveAllowlistPath };
