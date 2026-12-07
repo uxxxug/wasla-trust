@@ -36,7 +36,17 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-          persist-credentials: false
+          # Trust became a private repository on 2026-12-07. `git fetch` of the base branch and
+          # of the PR head — issued by this workflow and by tools/doc-gate/integrity.mjs — needs
+          # the job-scoped GITHUB_TOKEN; anonymous fetch worked only while the repository was
+          # public. Persisting the credential in the checkout's local git config is what makes
+          # those fetches authenticate without writing any secret into a file in the repository,
+          # an environment dump, or a log line. The token is read-only (`contents: read`) and
+          # expires with the job. The `doc-gate` job runs only the engine loaded from the base
+          # branch; `doc-gate-selftest` does run PR-controlled test code, and that code could read
+          # this read-only, job-scoped token from `.git/config` — which grants nothing a PR author
+          # with write access does not already have.
+          persist-credentials: true
 
       - uses: actions/setup-node@v4
         with:
@@ -74,7 +84,17 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-          persist-credentials: false
+          # Trust became a private repository on 2026-12-07. `git fetch` of the base branch and
+          # of the PR head — issued by this workflow and by tools/doc-gate/integrity.mjs — needs
+          # the job-scoped GITHUB_TOKEN; anonymous fetch worked only while the repository was
+          # public. Persisting the credential in the checkout's local git config is what makes
+          # those fetches authenticate without writing any secret into a file in the repository,
+          # an environment dump, or a log line. The token is read-only (`contents: read`) and
+          # expires with the job. The `doc-gate` job runs only the engine loaded from the base
+          # branch; `doc-gate-selftest` does run PR-controlled test code, and that code could read
+          # this read-only, job-scoped token from `.git/config` — which grants nothing a PR author
+          # with write access does not already have.
+          persist-credentials: true
       - uses: actions/setup-node@v4
         with:
           node-version: "20"

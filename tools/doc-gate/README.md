@@ -118,3 +118,9 @@ node tools/doc-gate/doc-gate.mjs --base origin/main --head HEAD --body-file pr-b
 
 **تغيير المحرك نفسه** يتم في `wasla-core` أولاً، ثم يُنسخ حرفياً إلى المستودعات الأخرى مع تحديث
 `ENGINE.sha256` و`engineVersion` في كل سياسة، في طلب لكل مستودع.
+
+**البصمتَانِ الساريتانِ فعلاً:** `doc-gate.yml` = `2238d4c4…099fce` و`doc-gate-integrity.yml` =
+`baf46b77…07d46e` — وهما القيمتانِ المُثبَّتَتانِ في `WORKFLOW_PINS.json` عندَ دمجِ هذا التغيير.
+الشاهدُ على أنّ الإصلاحَ لازمٌ لا تجميليّ: التشغيلانِ `47746515710` و`47746561386` فشلا بـ
+`fatal: could not read Username for 'https://github.com'` على رأسِ PR #20 قبلَ الإصلاح، وبعدهما
+يُشترَطُ نجاحُ الفحوص الخمسةِ على `main` وعلى أوّلِ طلبٍ لاحقٍ (الشواهدُ في `GOVERNANCE.md §٦`).
