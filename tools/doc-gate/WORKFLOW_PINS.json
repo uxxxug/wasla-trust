@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "about": "Pinned gate workflows (DOCUMENTATION_RULE.md §4, ADR 0023 amendment 2). Read by tools/doc-gate/integrity.mjs from the BASE branch. To change a pinned workflow: PR 1 adds the new sha256 here (category gates, with docs); PR 2 changes the workflow. Remove superseded hashes in a later PR. 2026-12-07: every workflow under .github/workflows/** is pinned, not just the two gate workflows; the three hashes below authorise the SHA-pinned actions change (companion PR).",
+  "about": "Pinned gate workflows (DOCUMENTATION_RULE.md §4, ADR 0023 amendment 2). Read by tools/doc-gate/integrity.mjs from the BASE branch. To change a pinned workflow: PR 1 adds the new sha256 here (category gates, with docs); PR 2 changes the workflow. Remove superseded hashes in a later PR. 2026-12-07: every workflow under .github/workflows/** is pinned, not just the two gate workflows; the three hashes below authorise the SHA-pinned actions change (companion PR). · `verifier` pins the judge's own source (integrity.mjs 1.2.0+); read from the base branch like `pinned`.",
   "pinned": {
     ".github/workflows/doc-gate.yml": [
       "2bc3d47c3e57c4d474ac26e4b4cecdb9f5af715d1064d3cc0df0a9b5ff458b4f",
@@ -34,5 +34,22 @@
     "doc-gate-selftest",
     "doc-gate-integrity"
   ],
-  "verdictCheck": "doc-gate-integrity"
+  "verdictCheck": "doc-gate-integrity",
+  "verifier": {
+    "tools/doc-gate/integrity.mjs": [
+      "52492aeec9ca89ee9b1656b750721ba5855749a653317170eaaf13768093a30e"
+    ],
+    "tools/doc-gate/doc-gate.mjs": [
+      "64ded7582f437a74ee8848ba4990bf4d1ca4799656dea55779cb5a14b308f59b"
+    ],
+    "tools/doc-gate/policy.json": [
+      "6032a83c25f7228bb1dbea6fd8dbb79063ef5b191a86c2464810406655a8fe8d"
+    ],
+    "tools/doc-gate/integrity.test.mjs": [
+      "a21bd1d9d7192a6aa7a17d3fc5ff97c9fb956e864455d1d7ea238da225f77733"
+    ],
+    "tools/doc-gate/INTEGRITY.sha256": [
+      "98311d131e734c1838a707ab3a806b89ff61db3eebb6895897b17208797d781a"
+    ]
+  }
 }
