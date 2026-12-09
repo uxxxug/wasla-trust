@@ -26,6 +26,7 @@
 | `GET /v1/network/circles/:circle_id` | دائرةٌ أملكُها أو أنا عضوٌ نشطٌ فيها | — | `200` · `404 CIRCLE_NOT_FOUND` |
 | `GET /v1/me/card` | **بطاقتي** (U-1، TR-4): `{wasla_code, display_name, identity:{verified}, qr:{token, version} \| null}`. يكونُ `qr` قيمةَ `null` حينَ لا سرَّ توقيع، والبطاقةُ تعملُ مع ذلك | — | `200` · `401` · `409 ACTOR_UNAVAILABLE` (السائلُ ليسَ شخصاً نشطاً) · `503` |
 | `GET /v1/me/card/qr.svg` | رمزُ QR الحاليُّ صورةَ SVG للعرضِ أو الطباعة. هذا المسارُ الوحيدُ الذي لا يعيدُ JSON في النجاح، ورؤوسُه `image/svg+xml` و`nosniff` و`content-security-policy: default-src 'none'` و`no-store` | — | `200` SVG · `401` · `409 ACTOR_UNAVAILABLE` · `503 WASLA_QR_UNAVAILABLE` |
+| `GET /v1/me/export` | **تصديرُ بياناتي** (U-6، TR-5): مستندٌ واحدٌ `{schema:"trust.me.export.v1", exported_at, subject, network, includes, excludes}` يضمُّ البطاقةَ والعلاقاتِ والدوائرِ والدعواتِ والتزكياتِ والحدود، برؤوسِ `content-disposition: attachment` و`no-store`. لا يقرأُ مخزناً جديداً: يُركَّبُ من `me` + `overview` | — | `200` · `401` · `409 ACTOR_UNAVAILABLE` · `503 NETWORK_STORE_NOT_AVAILABLE` |
 | `POST /v1/network/commands` | أمرٌ واحد من القائمةِ المغلقة | انظر §٣ | `200 {ok:true, level?, circle_id?}` · `200 {found:false}` · `400` · `409 <reason>` |
 
 ## ٣. الأوامر (`POST /v1/network/commands`)
@@ -79,4 +80,4 @@
 
 | المسار المقترَح | القصّة | الدفعة |
 | --- | --- | --- |
-| `GET /v1/me/export` | تصديرُ بياناتي | TR-5 |
+

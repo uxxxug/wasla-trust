@@ -25,6 +25,7 @@ import {
   readNetworkOverview,
   readNetworkPerson,
   readMyCard,
+  exportMyData,
   runNetworkCommand,
   type TrustNetworkDeps,
   type TrustNetworkPublicErrorCode,
@@ -223,6 +224,26 @@ export function createTrustHandler(options: TrustAppOptions): Handler {
         "content-security-policy": "default-src 'none'",
       });
       response.end(svg);
+      return;
+    }
+
+    if (path === "/v1/me/export" && request.method === "GET") {
+      // TR-5: data-access export. Content-Disposition makes the browser save it
+      // instead of rendering; the body is the same JSON every other route uses.
+      const result = await exportMyData(options.deps, viewer, new Date().toISOString());
+      if (!result.ok) {
+        send(response, statusOf(result.error), { code: result.error });
+        return;
+      }
+      const payload = JSON.stringify(result.value);
+      response.writeHead(200, {
+        "content-type": "application/json; charset=utf-8",
+        "content-length": Buffer.byteLength(payload).toString(),
+        "cache-control": "no-store",
+        "content-disposition": 'attachment; filename="wasla-trust-export.json"',
+        "x-content-type-options": "nosniff",
+      });
+      response.end(payload);
       return;
     }
 
