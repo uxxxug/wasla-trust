@@ -23,11 +23,12 @@ permissions:
   actions: read
   checks: write
   pull-requests: read
-  # Private repository: listing commit statuses of the PR head (used to detect a
-  # status that impersonates a protected check name) is 403 for a job token
-  # without this scope. Public repositories allowed it anonymously; a private
-  # one does not. Read-only, job-scoped.
-  statuses: read
+  # `statuses: read` was requested on 2026-12-07 only because Trust was private then: reading the
+  # PR head's commit statuses (to detect a status impersonating a protected check name) answered
+  # 403 for a job token without the scope in a private repository. The repository is public again
+  # (2026-12-08) and the same endpoint answers anonymously (verified: HTTP 200, no credential),
+  # so the scope is not requested. Restore it, with `persist-credentials`, if the repository
+  # returns to private — the check fails closed and loudly, never silently.
 
 concurrency:
   group: doc-gate-integrity-${{ github.event.workflow_run.head_sha }}
@@ -43,17 +44,10 @@ jobs:
         with:
           ref: ${{ github.event.repository.default_branch }}
           fetch-depth: 0
-          # Trust became a private repository on 2026-12-07. `git fetch` of the base branch and
-          # of the PR head — issued by this workflow and by tools/doc-gate/integrity.mjs — needs
-          # the job-scoped GITHUB_TOKEN; anonymous fetch worked only while the repository was
-          # public. Persisting the credential in the checkout's local git config is what makes
-          # those fetches authenticate without writing any secret into a file in the repository,
-          # an environment dump, or a log line. The token is read-only (`contents: read`) and
-          # expires with the job. The `doc-gate` job runs only the engine loaded from the base
-          # branch; `doc-gate-selftest` does run PR-controlled test code, and that code could read
-          # this read-only, job-scoped token from `.git/config` — which grants nothing a PR author
-          # with write access does not already have.
-          persist-credentials: true
+          # Public repository: the default branch and the PR head are fetched anonymously, so no
+          # credential is persisted into .git/config. Restore `persist-credentials: true` if the
+          # repository becomes private, or the verifier cannot fetch the PR head at all.
+          persist-credentials: false
 
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
