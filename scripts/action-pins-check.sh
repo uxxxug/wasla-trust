@@ -25,7 +25,8 @@ check_tree() {
         printf '  ✗ %s: مرجعٌ متحرّكٌ «%s»\n' "${file#"$root"/}" "$ref"
         bad=$((bad + 1))
       fi
-    done < <(grep -hoE 'uses:[[:space:]]*[^[:space:]#]+' "$file" | sed -E 's/^uses:[[:space:]]*//' | grep -v '^\./')
+    # `uses:` مفتاحٌ مستقلٌّ فقط (أوّلُ السطرِ أو بعدَ `- `)، لا جزءٌ من كلمةٍ مثل `statuses: read`.
+    done < <(grep -hoE '^[[:space:]]*(-[[:space:]]+)?uses:[[:space:]]*[^[:space:]#]+' "$file" | sed -E 's/^[[:space:]]*(-[[:space:]]+)?uses:[[:space:]]*//' | grep -v '^\./')
   done < <(find "$root/.github/workflows" -type f \( -name '*.yml' -o -name '*.yaml' \) | sort)
   printf '  الإجراءاتُ البعيدةُ المفحوصة: %d · غيرُ المثبَّتة: %d\n' "$total" "$bad"
   return $(( bad > 0 ? 1 : 0 ))
@@ -38,7 +39,8 @@ if [[ "${1:-}" == "--self-test" ]]; then
   if check_tree "$tmp" >/dev/null 2>&1; then
     echo '✗ الاختبارُ السالبُ فشل: مرجعٌ متحرّكٌ مرّ بلا كشف.'; exit 1
   fi
-  printf 'jobs:\n  a:\n    steps:\n      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4\n      - uses: ./.github/actions/local\n' > "$tmp/.github/workflows/good.yml"
+  # `statuses: read` (أو تعليقٌ يذكرُه) ليسَ سطرَ `uses:` — كان يُرفَضُ خطأً بمرجعِ «read».
+  printf 'permissions:\n  statuses: read\n  # `statuses: read` in a comment\njobs:\n  a:\n    steps:\n      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4\n      - uses: ./.github/actions/local\n      - name: x\n        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4\n' > "$tmp/.github/workflows/good.yml"
   rm "$tmp/.github/workflows/bad.yml"
   if ! check_tree "$tmp" >/dev/null 2>&1; then
     echo '✗ الاختبارُ السالبُ فشل: SHA مثبَّتٌ رُفِض.'; exit 1
