@@ -64,7 +64,7 @@ D-5 في Core يسألُ عن **تنظيمِ المستودعات** فقط: (أ)
 | `src/trust/contracts.ts` | حالاتُ الاستخدام: المستويات، البطاقة، الأوامر، Fail-Closed | منفَّذ |
 | `src/trust/store/memory.ts` | المواصفةُ التنفيذيّةُ للقواعد | منفَّذ ومختبَر |
 | `src/trust/store/pg*.ts` | المخزنُ الدائم | منفَّذٌ ومختبَرٌ بالمطابقة (TR-3)؛ `boot.ts` يختارُه حينَ يوجدُ `DATABASE_URL`، وإلّا الذاكرة |
-| `src/http/` | الخادم | يعمل؛ المصادقةُ مؤقّتة (H-2). منذ TR-4 فيه `GET /v1/me/card` و`qr.svg` |
+| `src/http/` | الخادم | يعمل؛ المصادقةُ بجلسةِ Core منذ TR-6 (H-2 مُعالَج في الشيفرة؛ لا نشر). منذ TR-4 فيه `GET /v1/me/card` و`qr.svg` |
 | منفذُ المخزن (`TrustNetworkStore`) | الحدُّ بين القواعدِ والتخزين | خمسُ دوالّ منذ TR-4 (`person`، `overview`، `me`، `circle`، `command`)، ولكلٍّ منها تنفيذٌ في الذاكرةِ وفي PostgreSQL |
 | `web/` | صفحةُ المستخدمِ الدنيا | **مبنيّةٌ** (TR-4، 2026-12-06): `index.html` · `app.js` · `app.css` بلا بناءٍ ولا إطار. مُثبَتةٌ باختباراتِ مصدرٍ وبجلسةِ تجربةٍ بمتصفّحٍ آليّ؛ **لم تُقَسْ** على جهازٍ حقيقيٍّ ولا بقارئِ شاشةٍ ولا بتدقيقِ تباينٍ آليٍّ كامل — التفاصيلُ في `docs/TESTING.md §٦` |
 | `scripts/db-migrate.mjs` | تطبيقُ الهجراتِ ببصمة | منفَّذ (TR-0) |
@@ -73,7 +73,7 @@ D-5 في Core يسألُ عن **تنظيمِ المستودعات** فقط: (أ)
 
 | المنفذ | ما يجيبُ عنه | التنفيذُ اليوم | العقدُ المطلوبُ من Core |
 | --- | --- | --- | --- |
-| `Authenticator` | من هذا الطالب؟ (`identity_id`) | `src/http/auth.ts` منذ TR-2: منفذٌ إلزاميٌّ في `createTrustServer`، وتنفيذُه الوحيدُ رأسُ `x-identity-id` لا يُركَّبُ إلّا بـ`TRUST_DEV_AUTH=1` (`src/http/boot.ts`) | تحقّقٌ من جلسةِ Core. المرشَّحُ القائمُ `GET /v1/sessions/current` في Core (`src/modules/identity-access/http.ts`) يتحقّقُ من رمزِ الحاملِ ويُعيدُ الـprincipal، لكنّ ندائَه من Trust **مسارٌ متزامنٌ جديدٌ بينَ نظامَين** خارجَ القائمةِ المغلقةِ في ADR 0008؛ يحتاجُ قراراً في Core قبلَ الوصل |
+| `Authenticator` | من هذا الطالب؟ (`identity_id`) | `src/http/auth.ts` منذ TR-6: `coreSessionAuthenticator` يتحقّقُ من رمزِ الحاملِ لدى Core عبرَ `GET /v1/sessions/current` (Fail-Closed، `503` عندَ تعذّرِ السؤال)، ويُركَّبُ حينَ يوجدُ `CORE_BASE_URL`؛ والرأسُ التطويريُّ `x-identity-id` لا يُركَّبُ إلّا بـ`TRUST_DEV_AUTH=1` ومحظورٌ في الإنتاج (`src/http/boot.ts`) | العقدُ **موجودٌ ومنفَّذٌ في Core** (`contracts/openapi/core-v1.yaml`، ويُدرِجُه جدولُ ADR 0008 في `docs/adr/README.md` ضمنَ المسارَينِ المتزامنَين المعلَنَين)؛ لم يُنشأ عقدٌ جديد. غيرُ مثبَتٍ: تكاملٌ حيٌّ بينَ المستودعين |
 | `PersonProjection` | من يحملُ هذا `wasla_code`، وهل هويّتُه موثّقة، وما إصدارُ QR الحاليّ؟ | `DevEnrollment` (`src/trust/enrollment.ts`) عبرَ `POST /v1/dev/enrollments` في وضعِ التطويرِ وحدَه (TR-2)؛ الشخصُ محايد: معرّف، رمز، اسمُ عرض، `identity_verified` | حدثُ إسنادِ المعرّفِ العامّ — **مقترَح** في `docs/EVENTS.md` |
 
 ## ٦. قرارٌ مفتوحٌ يخصُّ Trust ولا يُحسَمُ هنا

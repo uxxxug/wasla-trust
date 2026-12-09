@@ -8,8 +8,7 @@
 - الجسمُ JSON بحدٍّ أقصى **8 KB**؛ الأكبرُ أو المعيبُ `400 {code:"invalid_request"}`.
 - كلُّ جوابٍ `content-type: application/json; charset=utf-8` و`cache-control: no-store`.
 - **No Block Oracle:** كلُّ ما لا يحقُّ للسائلِ رؤيتُه يعودُ `200 {"found":false}` حرفياً — رمزٌ مجهول، معيب، محجوب، ممحوّ، حسابُ خدمة، أو شخصٌ حظرَ السائل. لا `404` يفرّقُ بينها.
-- **المصادقة:** منفذٌ يُحقَنُ (`src/http/auth.ts`). التنفيذُ الوحيدُ اليومَ **تطويريٌّ**: رأسُ `x-identity-id: <uuid>` يُصدَّقُ كما هو،
-  ولا يُقلِعُ الخادمُ به إلّا بـ`TRUST_DEV_AUTH=1` (TR-2). بلا رأسٍ صالحٍ `401 {code:"unauthenticated"}`. تحقّقُ جلسةِ Core هو TR-6 — `docs/SECURITY.md` S-1.
+- **المصادقة (TR-6):** منفذٌ يُحقَنُ (`src/http/auth.ts`). في وضعِ Core (`CORE_BASE_URL`) يُرسَلُ `Authorization: Bearer <token>` وتُتحقَّقُ الجلسةُ لدى Core بـ`GET /v1/sessions/current`، والهويّةُ تأتي من جوابِ Core وحدَه (رأسُ `x-identity-id` لا أثرَ له). بلا رمزٍ صالحٍ أو بجلسةٍ منتهيةٍ/مُلغاةٍ أو بيانِ اعتمادِ خدمةٍ: `401 {code:"unauthenticated"}`؛ وعندَ تعذّرِ سؤالِ Core (انقطاع، مهلة، `5xx`، جوابٌ يخالفُ العقد): `503 {code:"auth_unavailable"}` ولا يمرُّ الطلب (Fail-Closed). `GET /health` وحدَه بلا مصادقة. الوضعُ التطويريُّ (رأسُ `x-identity-id` بـ`TRUST_DEV_AUTH=1`) محليٌّ وحدَه ومحظورٌ عندَ `NODE_ENV=production` — `docs/SECURITY.md` S-1.
 - الصفحةُ تُخدَمُ برؤوسٍ صارمة: `content-security-policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`، و`nosniff`، و`referrer-policy: no-referrer`، و`no-store`. ولا كتلةَ سكربتٍ مضمَّنةً فيها (مختبَرٌ في `tests/web-page.test.ts`).
 - لا لغةَ تؤثّرُ في الجواب منذ TR-2: البطاقةُ لا تحملُ نصّاً مترجَماً (أُزيلَ اسمُ المدينة)، والنصوصُ تُترجَمُ في الواجهة بمفاتيحِها (`disclaimer_key`).
 
@@ -18,7 +17,7 @@
 | المسار | الغرض | الجسم | الأجوبة |
 | --- | --- | --- | --- |
 | `GET /health` | فحصُ حياة، بلا مصادقة | — | `200 {ok:true}` |
-| `GET /` | **صفحةُ التطويرِ الدنيا** (TR-4): تُخدَمُ من `web/` فقط حينَ يُحقَنُ `web` في الخادم (`TRUST_WEB_DIR`، افتراضياً `web`). بلا مصادقةٍ ولا بيانات | — | `200 text/html` · `404` حينَ لا صفحةَ |
+| `GET /` | **صفحةُ التطويرِ الدنيا** (TR-4): تُخدَمُ من `web/` فقط حينَ يُحقَنُ `web` في الخادم (`TRUST_WEB_DIR`، افتراضياً `web`)، وذلك في الوضعِ التطويريِّ وحدَه؛ في وضعِ Core لا تُحقَنُ فيعودُ المسارُ `401`. بلا مصادقةٍ ولا بيانات | — | `200 text/html` · `404` حينَ لا صفحةَ |
 | `GET /app.js` · `GET /app.css` | ملفّا الصفحةِ وحدَهما. أسماءٌ ثلاثةٌ ثابتة: لا يُشتَقُّ مسارٌ من الطلبِ فلا هروبَ من المجلّد | — | `200` بنوعِه · `404` |
 | `POST /v1/dev/enrollments` | **تطويريٌّ فقط** (TR-2): تسجيلُ شخصٍ يحاكي إسقاطَ هويّةِ Core. بلا مصادقة. لا يوجدُ إلّا حينَ `TRUST_DEV_AUTH=1`، وإلّا فهو مسارٌ مجهول (`401` بلا رأس، `404` به) | `{display_name}` (1–80) و`identity_verified?` (منطقيّ، الافتراضيّ `false`) ولا مفتاحَ آخر | `201 {identity_id, wasla_code}` · `400 invalid_request` · `503` |
 | `POST /v1/network/people` | بطاقةُ ثقةِ شخص («من هذا؟»، U-2) — الشكلُ في §٤ | `{wasla_code}` أو `{qr_token}` | `200` بطاقة · `200 {found:false}` · `503 WASLA_QR_UNAVAILABLE` (لا سرَّ توقيع) · `503 NETWORK_STORE_NOT_AVAILABLE` |
