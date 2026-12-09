@@ -461,6 +461,71 @@ export async function readNetworkCircle(
   return ok(value.circle);
 }
 
+/** `GET /v1/me/export` — حقُّ الوصولِ إلى بياناتي (TR-5): كلُّ ما تحفظُه Trust عنّي، في مستندٍ واحد. */
+export interface MyExportView {
+  readonly schema: "trust.me.export.v1";
+  readonly exported_at: string;
+  readonly subject: {
+    readonly wasla_code: string;
+    readonly display_name: string;
+    readonly identity_verified: boolean;
+  };
+  /**
+   * الشبكةُ كما يراها صاحبُها: علاقاتٌ ودوائرُ ودعواتٌ وتزكياتٌ وحدودٌ. تتضمّنُ ما يراه من
+   * بدائلِ الطرفِ الآخر (الاسمُ الأوّلُ والمعرّفُ العامّ) لأنّه جزءٌ من بياناتِ العلاقةِ التي
+   * يملكُها السائلُ، ولا تتضمّنُ شيئاً لا تكشفُه البطاقةُ للطرفِ الآخر.
+   */
+  readonly network: unknown;
+  /** ما تحتويه الحزمةُ صريحاً، كي لا يظنَّ المستخدمُ أنها تشملُ ما لا تشمله. */
+  readonly includes: readonly string[];
+  readonly excludes: readonly string[];
+}
+
+/**
+ * التصديرُ يُركَّبُ من القراءتينِ الموجودتينِ (`me` + `overview`) ولا يقرأُ مخزناً جديداً: سطحٌ
+ * واحدٌ للبياناتِ التي يراها صاحبُها، بلا نسخةٍ ثانيةٍ تتفرّقُ عن الأصل.
+ */
+export async function exportMyData(
+  deps: TrustNetworkDeps,
+  viewerId: string,
+  at: string,
+): Promise<Result<MyExportView, TrustNetworkPublicErrorCode>> {
+  const me = await deps.store.me(viewerId);
+  if (!me.ok) return err("NETWORK_STORE_NOT_AVAILABLE");
+  const self = record(me.value);
+  if (self === null || self.found !== true) return err("ACTOR_UNAVAILABLE");
+  const code = typeof self.wasla_code === "string" ? canonicalCode(self.wasla_code) : null;
+  if (code === null) return err("NETWORK_STORE_NOT_AVAILABLE");
+
+  const network = await deps.store.overview(viewerId);
+  if (!network.ok || record(network.value) === null) return err("NETWORK_STORE_NOT_AVAILABLE");
+
+  return ok({
+    schema: "trust.me.export.v1",
+    exported_at: at,
+    subject: {
+      wasla_code: code,
+      display_name: typeof self.full_name === "string" ? self.full_name : "",
+      identity_verified: self.identity_verified === true,
+    },
+    network: network.value,
+    includes: [
+      "card",
+      "relationships",
+      "circles",
+      "incoming_invitations",
+      "endorsements_received",
+      "endorsements_given",
+      "limits",
+    ],
+    excludes: [
+      "other_people_personal_data",
+      "blocked_counterpart_identity",
+      "core_identity_credentials",
+    ],
+  });
+}
+
 /** `GET /v1/me/card` — ما أعرضُه أنا: معرّفي، اسمي، حالةُ توثيقِ Core، ورمزُ QR الحاليّ إن كان التوقيعُ مفعَّلاً. */
 export interface MyCardView {
   readonly wasla_code: string;

@@ -14,6 +14,7 @@ let server: Server;
 let base = "";
 let viewer = "";
 let target = "";
+let otherCode = "";
 
 beforeAll(async () => {
   const me = person({ full_name: "نورة" });
@@ -21,6 +22,7 @@ beforeAll(async () => {
   const w = world(me, other);
   viewer = me.identity_id;
   target = other.wasla_code;
+  otherCode = other.wasla_code;
   server = createTrustServer({
     deps: { store: w.store, signer: () => null },
     authenticate: unsafeDevHeaderAuthenticator(),
@@ -97,5 +99,38 @@ describe("trust http", () => {
       body: JSON.stringify({ command: "circle.rename", name: "x" }),
     });
     expect(response.status).toBe(400);
+  });
+
+  it("exports everything Trust holds about the caller as one document (TR-5)", async () => {
+    const response = await call("/v1/me/export");
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-disposition")).toContain("wasla-trust-export.json");
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    const body = (await response.json()) as {
+      schema: string;
+      exported_at: string;
+      subject: { wasla_code: string; display_name: string; identity_verified: boolean };
+      network: { contacts: unknown[]; circles: unknown[]; limits: Record<string, number> };
+      includes: string[];
+      excludes: string[];
+    };
+    expect(body.schema).toBe("trust.me.export.v1");
+    expect(new Date(body.exported_at).toString()).not.toBe("Invalid Date");
+    expect(body.subject.wasla_code).toMatch(/^WSL-[0-9]{4}-[0-9]{4}-[A-Z]$/);
+    expect(body.subject.display_name).toBe("نورة");
+    expect(Array.isArray(body.network.contacts)).toBe(true);
+    expect(Array.isArray(body.network.circles)).toBe(true);
+    expect(body.network.limits.circles_max).toBeGreaterThan(0);
+    expect(body.includes).toContain("relationships");
+    expect(body.excludes).toContain("other_people_personal_data");
+    // Scoped to the caller: the counterpart appears only as one of the
+    // caller's own relationships, with no data the card route would not show.
+    expect(body.network.contacts).toHaveLength(1);
+    expect(JSON.stringify(body)).toContain(otherCode);
+  });
+
+  it("refuses the export to a caller with no identity", async () => {
+    const response = await call("/v1/me/export", { viewer: null });
+    expect(response.status).toBe(401);
   });
 });
