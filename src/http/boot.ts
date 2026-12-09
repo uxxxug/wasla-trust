@@ -1,13 +1,15 @@
 /**
  * الغرض: تركيبُ الخادمِ من البيئة — كلُّ قرارِ إقلاعٍ هنا ليُختبَرَ بلا عملية.
- * الحالة: منفَّذ (TR-2). يرفضُ الإقلاعَ بلا `TRUST_DEV_AUTH=1` لأنّ المصادقةَ الوحيدةَ تطويريّة
- *   (`docs/SECURITY.md` S-1). المخزنُ PostgreSQL حينَ يوجدُ `DATABASE_URL` (TR-3)، وإلّا الذاكرة.
+ * الحالة: منفَّذ (TR-2 ثمّ TR-6). المصادقةُ تُقرَّرُ في `authFromEnv`: `CORE_BASE_URL` ⇒ تحقّقٌ حقيقيٌّ
+ *   من جلسةِ Core ولا مسارَ تسجيلٍ تطويريّاً ولا صفحةَ تطوير؛ `TRUST_DEV_AUTH=1` ⇒ وضعُ تطويرٍ غيرُ آمنٍ
+ *   مرفوضٌ في `NODE_ENV=production`؛ لا أيٌّ منهما ⇒ رفضُ الإقلاع (`docs/SECURITY.md` S-1).
+ *   المخزنُ PostgreSQL حينَ يوجدُ `DATABASE_URL` (TR-3)، وإلّا الذاكرة — والإنتاجُ بلا `DATABASE_URL` مرفوض.
  * ينتمي إلى: http
  */
 
 import type { Server } from "node:http";
 import { createTrustServer } from "./app.js";
-import { devAuthenticatorFromEnv } from "./auth.js";
+import { authFromEnv, DevAuthRefused } from "./auth.js";
 import pg from "pg";
 import { createMemoryTrustStore } from "../trust/store/memory.js";
 import { createPgTrustStore } from "../trust/store/pg.js";
@@ -19,27 +21,35 @@ export interface Booted {
   readonly banner: string;
 }
 
-/** يرمي `DevAuthRefused` إن لم يُعلَنْ وضعُ التطوير؛ لا خادمَ نصفَ مفتوح. */
-export function bootFromEnv(env: Readonly<Record<string, string | undefined>>): Booted {
-  const authenticate = devAuthenticatorFromEnv(env);
-  const secret = env.WASLA_QR_SECRET;
+/** يرمي `DevAuthRefused` إن لم تُحسَمِ المصادقةُ بأمان؛ لا خادمَ نصفَ مفتوح. */
+export function bootFromEnv(
+  env: Readonly<Record<string, string | undefined>>,
+  fetchImpl?: typeof fetch,
+): Booted {
+  const auth = authFromEnv(env, fetchImpl);
+  const production = env.NODE_ENV === "production";
   const url = env.DATABASE_URL;
+  if (production && !url) {
+    // مخزنُ الذاكرةِ في الإنتاجِ ينسى كلَّ كتابةٍ ويقولُ إنّه جاهز (H-1 في Core).
+    throw new DevAuthRefused("NODE_ENV=production requires DATABASE_URL (an in-memory store would forget every write).");
+  }
+  const secret = env.WASLA_QR_SECRET;
   const pool = url ? new pg.Pool({ connectionString: url, max: 10 }) : null;
   const store = pool ? createPgTrustStore(pool) : createMemoryTrustStore();
+  const dev = auth.mode === "dev";
   const server = createTrustServer({
     deps: { store, signer: secret ? () => createHmacQrSigner(secret) : () => null },
-    authenticate,
-    devEnrollment: store,
-    web: { dir: env.TRUST_WEB_DIR ?? "web" },
+    authenticate: auth.authenticate,
+    // التسجيلُ والصفحةُ التطويريّانِ لا يوجدانِ إلّا في وضعِ التطوير؛ في وضعِ Core يعودانِ مساراً مجهولاً.
+    ...(dev ? { devEnrollment: store, web: { dir: env.TRUST_WEB_DIR ?? "web" } } : {}),
   });
   if (pool) server.on("close", () => void pool.end());
+  const storeText = pool ? "postgres store" : "memory store";
+  const qrText = secret ? ", qr signing" : ", qr off";
   return {
     server,
-    banner:
-      "wasla-trust: DEV MODE — UNSAFE x-identity-id auth, dev enrollment on, " +
-      (pool ? "postgres store" : "memory store") +
-      (secret ? ", qr signing" : ", qr off") +
-      ", dev page on /" +
-      ". Never expose this process to a network.",
+    banner: dev
+      ? `wasla-trust: DEV MODE — UNSAFE x-identity-id auth, dev enrollment on, ${storeText}${qrText}, dev page on /. Never expose this process to a network.`
+      : `wasla-trust: core session auth (fail-closed), ${storeText}${qrText}, no dev enrollment, no dev page.`,
   };
 }

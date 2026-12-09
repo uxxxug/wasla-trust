@@ -2,8 +2,8 @@
  * الغرض: واجهةُ الثقةِ عبرَ HTTP — كلُّ المساراتِ تمرُّ بالطبقةِ نفسِها (`readNetworkPerson`
  *   و`readNetworkOverview` و`readNetworkCircle` و`runNetworkCommand` و`readMyCard`).
  *   `GET /v1/me/card/qr.svg` الاستثناءُ الوحيدُ من JSON: صورةٌ تُبنى من الرمزِ الذي تعيدُه الطبقة.
- * الحالة: منفَّذ. المصادقةُ منفذٌ يُحقَنُ (`src/http/auth.ts`)؛ التنفيذُ الوحيدُ اليومَ تطويريٌّ
- *   (`TRUST_DEV_AUTH=1`)، وتحقّقُ جلسةِ Core هو TR-6. ومسارُ التسجيلِ التطويريِّ
+ * الحالة: منفَّذ. المصادقةُ منفذٌ يُحقَنُ (`src/http/auth.ts`)؛ الإنتاجُ يتحقّقُ من جلسةِ Core (TR-6)
+ *   وانقطاعُ Core يُردُّ `503` لا تمريراً، والتطويريُّ (`TRUST_DEV_AUTH=1`) محظورٌ في الإنتاج. ومسارُ التسجيلِ التطويريِّ
  *   `POST /v1/dev/enrollments` لا يُركَّبُ إلّا إن حُقِنَ `devEnrollment`.
  * ينتمي إلى: http
  *
@@ -32,7 +32,7 @@ import {
 } from "../trust/contracts.js";
 import { parseResolveBody } from "../trust/resolve.js";
 import { parseEnrollmentBody, type DevEnrollment } from "../trust/enrollment.js";
-import type { Authenticator } from "./auth.js";
+import { AuthUnavailable, type Authenticator } from "./auth.js";
 const BODY_LIMIT = 8 * 1024;
 
 /** أسماءٌ ثلاثٌ فقط: لا يُشتَقُّ مسارٌ من الطلبِ فلا هروبَ من المجلّد. */
@@ -146,7 +146,17 @@ export function createTrustHandler(options: TrustAppOptions): Handler {
       send(response, 201, enrolled.value);
       return;
     }
-    const viewer = options.authenticate(request);
+    let viewer: string | null;
+    try {
+      viewer = await options.authenticate(request);
+    } catch (error) {
+      // Fail-Closed (TR-6): Core could not be asked, so nobody is let in. 503, never a pass-through.
+      if (error instanceof AuthUnavailable) {
+        send(response, 503, { code: "auth_unavailable" });
+        return;
+      }
+      throw error;
+    }
     if (viewer === null) {
       send(response, 401, { code: "unauthenticated" });
       return;
