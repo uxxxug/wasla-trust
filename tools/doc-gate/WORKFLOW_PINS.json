@@ -1,6 +1,6 @@
 {
 	"version": 1,
-	"about": "Pinned gate workflows (DOCUMENTATION_RULE.md §4, ADR 0023 amendment 2). Read by tools/doc-gate/integrity.mjs from the BASE branch. To change a pinned workflow: PR 1 adds the new sha256 here (category gates, with docs); PR 2 changes the workflow. Remove superseded hashes in a later PR. 2026-12-07: every workflow under .github/workflows/** is pinned, not just the two gate workflows; the three hashes below authorise the SHA-pinned actions change (companion PR). · `verifier` pins the judge's own source (integrity.mjs 1.2.0+); read from the base branch like `pinned`. 2026-12-08: two hashes authorise restoring Trust to public: no persisted checkout credential and no `statuses: read` in the verifier (companion PR).",
+	"about": "Pinned gate workflows (DOCUMENTATION_RULE.md §4, ADR 0023 amendment 2). Read by tools/doc-gate/integrity.mjs from the BASE branch. To change a pinned workflow: PR 1 adds the new sha256 here (category gates, with docs); PR 2 changes the workflow. Remove superseded hashes in a later PR. 2026-12-07: every workflow under .github/workflows/** is pinned, not just the two gate workflows; the three hashes below authorise the SHA-pinned actions change (companion PR). · `verifier` pins the judge's own source (integrity.mjs 1.2.0+); read from the base branch like `pinned`. 2026-12-08: two hashes authorise restoring Trust to public: no persisted checkout credential and no `statuses: read` in the verifier (companion PR). 2026-12-10: one ci.yml hash authorises the `core-live` job (bearer verification against a real CORE; companion PR).",
 	"pinned": {
 		".github/workflows/doc-gate.yml": [
 			"2bc3d47c3e57c4d474ac26e4b4cecdb9f5af715d1064d3cc0df0a9b5ff458b4f",
@@ -24,7 +24,8 @@
 			"31d324fe9446aec5030bf1f9f8977ffa8bce308fe202b22670970365a4e0b63c",
 			"195dff4ab245a2a585baa5cc54f66caf1d994e9f88dca3692640501bbe45ad15",
 			"8e797c83b623bcdb11fefe7d2febc08cde6f9859210d3b6ef4fafa8fa34d0789",
-			"45eb7ce51a03ae788269f24b90f4c8afa416cde5eb5f4a6d9a8c101e3b99e9a4"
+			"45eb7ce51a03ae788269f24b90f4c8afa416cde5eb5f4a6d9a8c101e3b99e9a4",
+			"3f3126ebb6b338d7abed9038d6ee392fb8caa1ead7d99d759a3b1c2dfa76235a"
 		]
 	},
 	"genuine": {
