@@ -18,6 +18,7 @@
 
 ## السجلّ
 
+- 2026-12-10 · حوكمةٌ (Trust) · **الفاحصُ 1.2.1 (خطوة 2/2)**: تتغيّرُ `tools/doc-gate/integrity.mjs` و`integrity.test.mjs` و`INTEGRITY.sha256` إلى البايتاتِ المعتمدةِ في #51 (`b6c89f35…` · `f775f02e…` · `a12f1eb6…`)، مطابقةً لـCore (`aa3941c6`). `node --test tools/doc-gate/` 67/67. طلبٌ لاحقٌ يحذفُ بصماتِ 1.2.0.
 - 2026-12-10 · حوكمةٌ (Trust) · **الفاحصُ 1.2.1: اعتمادُ البصمات (خطوة 1/2)**: تُضافُ إلى مفتاحِ `verifier` في `tools/doc-gate/WORKFLOW_PINS.json` بصماتُ `integrity.mjs` (`b6c89f35…`) و`integrity.test.mjs` (`f775f02e…`) و`INTEGRITY.sha256` (`a12f1eb6…`)، وهي البايتاتُ نفسُها المدموجةُ في Core (#99 ثمّ #100). يُصلِحُ 1.2.1 انهيارَ `git merge-base` (خروجٌ 2 بلا حكم) حينَ يُعادُ تأسيسُ الطلبِ بعدَ بدءِ التشغيل. لا يتغيّرُ غيرُ البصمات؛ الخطوةُ 2 تغيّرُ الملفّات، وطلبٌ لاحقٌ يحذفُ بصماتِ 1.2.0.
 - 2026-12-10 · حوكمةٌ (Trust) · **«Verify against real Core (bearer)» صارَ فحصًا مطلوبًا** في Ruleset `28848696` بعدَ دمجِ #50 ونجاحِه على `main` (`bd023ad7`). الفحوصُ المطلوبةُ الآن ستّة: `doc-gate` و`doc-gate-selftest` و`Verify without a database` و`Verify against PostgreSQL` و`doc-gate-integrity` و`Verify against real Core (bearer)`.
 - 2026-12-10 · حوكمةٌ (Trust) · **ترقيةُ الإجراءاتِ إلى v7 في `doc-gate.yml` و`doc-gate-integrity.yml` و`ci.yml` (خطوة 2/2)**: تتغيّرُ أسطرُ `uses:` وحدَها (`checkout` v7.0.1، `setup-node` v7.2.0، `upload-artifact` v7.0.2)، فتُطابِقُ بصماتُ الملفّاتِ الثلاثةِ ما اعتمدَه #47. طلبٌ لاحقٌ يحذفُ البصماتِ القديمة.
