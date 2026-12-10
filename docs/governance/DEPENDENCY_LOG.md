@@ -32,3 +32,5 @@
 * **تفعيلُ تحديثاتِ الأمان:** كان `enabled: false` في الأربعةِ (core, market, move-pro, trust) رغمَ ادّعاءِ
   السياسةِ أنّها مفعّلة. صُحِّحَ بـ`PUT` وتحقّقنا بقراءةٍ عكسيةٍ `enabled: true` — **وجودُ قرارٍ في وثيقةٍ
   ليس تنفيذاً له**.
+
+- 2026-12-10 · github-actions · `actions/checkout` v4 → v7.0.1 (`3d3c42e5aac5ba805825da76410c181273ba90b1`)، و`actions/setup-node` v4 → v7.2.0 (`8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce`)، و`actions/upload-artifact` v4 → v7.0.2 (`cf430e030ddbb5b0abf93d22962f4752f3646cd9`). **السبب:** إجراءات v4 تعمل على Node 20 الذي صار GitHub يفرض عليه Node 24. **الخطوة 1:** اعتماد البصمات في `WORKFLOW_PINS.json`. **الخطوة 2:** تطبيقها في الملفات.
