@@ -121,3 +121,51 @@ jobs:
         run: node scripts/db-migrate.mjs status
       - name: Tests (including PostgreSQL)
         run: npm test
+
+  core-live:
+    name: Verify against real Core (bearer)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: "postgres:17@sha256:97fb53376be3e4fb1a8a61421daa69dcc3bf2fa39bda3259f5245f9a455af1a9"
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      # CORE commit the suite runs against. Refresh deliberately (docs/TESTING.md, «Core الحقيقيّ»).
+      WASLA_CORE_SHA: 76f1b1e0aab8b14ce50517ebbc9a5e7302042f26
+      PG_ADMIN_URL: postgres://postgres:postgres@127.0.0.1:5432
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: uxxxug/wasla-core
+          ref: ${{ env.WASLA_CORE_SHA }}
+          path: .core-src
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "20"
+      - name: Build CORE at the pinned commit
+        working-directory: .core-src
+        run: npm ci --no-audit --no-fund && npm run build
+      - name: Install
+        run: npm ci --no-audit --no-fund
+      - name: Start real CORE on loopback
+        run: CORE_DIR="$GITHUB_WORKSPACE/.core-src" bash scripts/ci/core-live/up.sh
+      - name: Bearer verification against real CORE (TRUST_REQUIRE_CORE_LIVE=1)
+        run: npx vitest run tests/core-live
+      - name: CORE log on failure
+        if: failure()
+        run: tail -n 100 .core-live/logs/core-api.log || true
