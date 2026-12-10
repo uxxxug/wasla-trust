@@ -55,7 +55,7 @@ node tools/schema-drift/drift.mjs --root …      # فحصُ التباعُد؛ 
 | --- | --- |
 | `Verify without a database` | typecheck + build + كلُّ الاختبارات بلا قاعدة + `npm audit --omit=dev --audit-level=high` + فحصُ أسرار |
 | `Verify against PostgreSQL` | PostgreSQL 17 حقيقيّ: تطبيقُ الهجرات، حالتُها، ثمَّ كلُّ الاختباراتِ بلا تخطّي |
-| `Verify against real Core (bearer)` | يبني CORE عندَ `WASLA_CORE_SHA` المثبَّت، يشغّلُه على loopback (`scripts/ci/core-live/up.sh`)، ثمّ `tests/core-live` بلا تخطٍّ. تحديثُ الـSHA قرارٌ مقصودٌ في طلبٍ مستقلّ |
+| `Verify against real Core (bearer)` | يبني CORE عندَ `WASLA_CORE_SHA` المثبَّت، يشغّلُه على loopback (`scripts/ci/core-live/up.sh`)، ثمّ `tests/core-live` بلا تخطٍّ. أُضيفَت إلى `ci.yml` في #50 بعدَ اعتمادِ بصمتِه في #49 (البصمةُ `3f3126eb…`)، وتصيرُ فحصًا مطلوبًا في Ruleset `main` بعدَ أوّلِ نجاحٍ لها. تحديثُ الـSHA قرارٌ مقصودٌ في طلبٍ مستقلّ |
 | `doc-gate` / `doc-gate-selftest` | بوّابةُ التوثيق (`docs/governance/GOVERNANCE.md`) |
 
 ## ٦. اختبارُ متصفّحٍ آليٍّ لصفحةِ TR-4 — ما جرى فعلاً وما لم يجرِ (لا اختبارَ مستخدمٍ بشريّ)
