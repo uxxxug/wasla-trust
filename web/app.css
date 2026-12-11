@@ -18,6 +18,8 @@ body {
   padding: 1.5rem 1rem 4rem;
   font-family: "Segoe UI", "Noto Naskh Arabic", system-ui, sans-serif;
   line-height: 1.7;
+  /* المعرّفاتُ ورموزُ WSL وQR سلاسلُ بلا مسافات: تُكسَرُ عندَ الحاجةِ بدلَ تجاوزِ الشاشةِ عندَ تكبيرِ النصّ (Issue #36). */
+  overflow-wrap: anywhere;
   color: var(--ink);
   background: var(--paper);
 }
@@ -67,6 +69,8 @@ label {
 
 input {
   flex: 1 1 18rem;
+  min-width: 0;
+  max-width: 100%;
   padding: 0.5rem 0.6rem;
   border: 1px solid var(--line);
   border-radius: 0.4rem;
@@ -98,7 +102,8 @@ button.danger {
 .grid {
   display: grid;
   gap: 1rem;
-  grid-template-columns: repeat(auto-fit, minmax(20rem, 1fr));
+  /* min(): على شاشةٍ أضيقَ من 20rem + الحواشي (320 CSS px) يصيرُ العمودُ عرضَ الحاوية بدلَ أن يتجاوزَها (Issue #36). */
+  grid-template-columns: repeat(auto-fit, minmax(min(20rem, 100%), 1fr));
 }
 
 .panel {
@@ -120,7 +125,9 @@ button.danger {
 
 .qr {
   width: 9rem;
-  height: 9rem;
+  max-width: 100%;
+  height: auto;
+  aspect-ratio: 1;
   image-rendering: pixelated;
   border: 1px solid var(--line);
   border-radius: 0.4rem;
