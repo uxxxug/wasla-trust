@@ -22,6 +22,7 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { WASLA_CODE_RANDOM_BYTES, waslaCodeFromBytes } from "../../domain/wasla-code.js";
 import type { DevEnrollment } from "../enrollment.js";
+import type { IdentityVerificationSink, IdentityVerifiedFact } from "../../events/core-identity.js";
 import type { Result } from "../../domain/result.js";
 import { err, ok } from "../../domain/result.js";
 import type {
@@ -113,7 +114,22 @@ export interface MemoryTrustStoreOptions {
   readonly codeBytes?: () => Uint8Array;
 }
 
-export interface MemoryTrustStore extends TrustNetworkStore, DevEnrollment {
+/** حالةُ التوثيقِ الدائمةُ كما أعلنَها Core — نظيرُ `trust_identity_verification`. */
+export interface IdentityVerificationRecord {
+  readonly identity_id: string;
+  readonly principal_id: string;
+  readonly status: "verified";
+  readonly channel_type: string;
+  readonly verified_at: string;
+  readonly source_event_id: string;
+  readonly source_occurred_at: string;
+}
+
+export interface MemoryTrustStore extends TrustNetworkStore, DevEnrollment, IdentityVerificationSink {
+  readonly verificationOf: (identityId: string) => IdentityVerificationRecord | undefined;
+  readonly inboundEvents: () => readonly { event_id: string; outcome: "applied" | "stale"; body_sha256: string }[];
+  /** يحاكي انقطاعَ القاعدةِ لاختبارِ 503 بلا أثرٍ جزئيّ. */
+  readonly failNextWrite: () => void;
   readonly seedPerson: (person: Person) => void;
   readonly seedTombstone: (code: string) => void;
   readonly seedEngagement: (engagement: Engagement) => void;
@@ -147,6 +163,9 @@ export function createMemoryTrustStore(options: MemoryTrustStoreOptions = {}): M
   const tombstones = new Set<string>();
 
   const people = new Map<string, Person>();
+  const verifications = new Map<string, IdentityVerificationRecord>();
+  const inbox = new Map<string, { event_id: string; outcome: "applied" | "stale"; body_sha256: string }>();
+  let failWrite = false;
   const byCode = new Map<string, string>();
   const relationships = new Map<string, Relationship>();
   const circles = new Map<string, Circle>();
@@ -777,6 +796,40 @@ export function createMemoryTrustStore(options: MemoryTrustStoreOptions = {}): M
       }
     },
 
+    applyIdentityVerified: async (fact: IdentityVerifiedFact) => {
+      if (failWrite) {
+        failWrite = false;
+        return { ok: false as const, error: "unavailable" as const };
+      }
+      const seen = inbox.get(fact.event_id);
+      if (seen !== undefined) {
+        return seen.body_sha256 === fact.body_sha256
+          ? { ok: true as const, value: "duplicate" as const }
+          : { ok: false as const, error: "conflict" as const };
+      }
+      const current = verifications.get(fact.identity_id);
+      const stale = current !== undefined && Date.parse(current.source_occurred_at) > Date.parse(fact.occurred_at);
+      inbox.set(fact.event_id, { event_id: fact.event_id, outcome: stale ? "stale" : "applied", body_sha256: fact.body_sha256 });
+      if (stale) return { ok: true as const, value: "stale" as const };
+      verifications.set(fact.identity_id, {
+        identity_id: fact.identity_id,
+        principal_id: fact.principal_id,
+        status: "verified",
+        channel_type: fact.channel_type,
+        verified_at: fact.verified_at,
+        source_event_id: fact.event_id,
+        source_occurred_at: fact.occurred_at,
+      });
+      const person = people.get(fact.identity_id);
+      if (person !== undefined) people.set(fact.identity_id, { ...person, identity_verified: true });
+      return { ok: true as const, value: "applied" as const };
+    },
+    verificationOf: (identityId) => verifications.get(identityId.toLowerCase()),
+    inboundEvents: () => [...inbox.values()],
+    failNextWrite: () => {
+      failWrite = true;
+    },
+
     enroll: async (input) => {
       // تصادمُ ٤٠ بتّاً نادر؛ وعشرُ محاولاتٍ ثمّ عطلٌ صريحٌ لا رمزٌ مكرَّر.
       for (let attempt = 0; attempt < 10; attempt += 1) {
@@ -802,7 +855,9 @@ export function createMemoryTrustStore(options: MemoryTrustStoreOptions = {}): M
       tombstones.add(code);
     },
     seedPerson: (person) => {
-      people.set(person.identity_id, person);
+      // نظيرُ المشغّلِ في `0003`: شخصٌ يصلُ بعدَ حدثِ توثيقِه يأخذُ الحالةَ الدائمة.
+      const verified = verifications.get(person.identity_id)?.status === "verified";
+      people.set(person.identity_id, verified ? { ...person, identity_verified: true } : person);
       byCode.set(person.wasla_code, person.identity_id);
     },
     seedEngagement: (engagement) => {

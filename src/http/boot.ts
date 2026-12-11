@@ -4,6 +4,7 @@
  *   من جلسةِ Core ولا مسارَ تسجيلٍ تطويريّاً ولا صفحةَ تطوير؛ `TRUST_DEV_AUTH=1` ⇒ وضعُ تطويرٍ غيرُ آمنٍ
  *   مرفوضٌ في `NODE_ENV=production`؛ لا أيٌّ منهما ⇒ رفضُ الإقلاع (`docs/SECURITY.md` S-1).
  *   المخزنُ PostgreSQL حينَ يوجدُ `DATABASE_URL` (TR-3)، وإلّا الذاكرة — والإنتاجُ بلا `DATABASE_URL` مرفوض.
+ *   `CORE_EVENT_SIGNING_SECRET` (و`_PREVIOUS` أثناءَ التدوير) يركّبُ مستلمَ أحداثِ Core (TR-7).
  * ينتمي إلى: http
  */
 
@@ -14,6 +15,7 @@ import pg from "pg";
 import { createMemoryTrustStore } from "../trust/store/memory.js";
 import { createPgTrustStore } from "../trust/store/pg.js";
 import { createHmacQrSigner } from "../trust/qr.js";
+import { createCoreEventReceiver, CoreEventSecretRefused } from "../events/receiver.js";
 
 export interface Booted {
   readonly server: Server;
@@ -37,15 +39,27 @@ export function bootFromEnv(
   const pool = url ? new pg.Pool({ connectionString: url, max: 10 }) : null;
   const store = pool ? createPgTrustStore(pool) : createMemoryTrustStore();
   const dev = auth.mode === "dev";
+  // TR-7: مستلمُ `core.identity.verified` لا يُركَّبُ إلّا بسرِّ الاشتراك؛ سرٌّ أقصرُ من 32 حرفاً يرفضُ الإقلاع.
+  const secrets = [env.CORE_EVENT_SIGNING_SECRET, env.CORE_EVENT_SIGNING_SECRET_PREVIOUS].filter(
+    (s): s is string => typeof s === "string" && s.length > 0,
+  );
+  let coreEvents;
+  try {
+    coreEvents = env.CORE_EVENT_SIGNING_SECRET ? createCoreEventReceiver({ secrets, sink: store }) : undefined;
+  } catch (error) {
+    if (error instanceof CoreEventSecretRefused) throw new DevAuthRefused(error.message);
+    throw error;
+  }
   const server = createTrustServer({
     deps: { store, signer: secret ? () => createHmacQrSigner(secret) : () => null },
     authenticate: auth.authenticate,
+    ...(coreEvents ? { coreEvents } : {}),
     // التسجيلُ والصفحةُ التطويريّانِ لا يوجدانِ إلّا في وضعِ التطوير؛ في وضعِ Core يعودانِ مساراً مجهولاً.
     ...(dev ? { devEnrollment: store, web: { dir: env.TRUST_WEB_DIR ?? "web" } } : {}),
   });
   if (pool) server.on("close", () => void pool.end());
   const storeText = pool ? "postgres store" : "memory store";
-  const qrText = secret ? ", qr signing" : ", qr off";
+  const qrText = (secret ? ", qr signing" : ", qr off") + (coreEvents ? ", core events on" : ", core events off");
   return {
     server,
     banner: dev

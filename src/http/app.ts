@@ -33,6 +33,7 @@ import {
 import { parseResolveBody } from "../trust/resolve.js";
 import { parseEnrollmentBody, type DevEnrollment } from "../trust/enrollment.js";
 import { AuthUnavailable, type Authenticator } from "./auth.js";
+import { CORE_EVENTS_PATH } from "../events/receiver.js";
 const BODY_LIMIT = 8 * 1024;
 
 /** أسماءٌ ثلاثٌ فقط: لا يُشتَقُّ مسارٌ من الطلبِ فلا هروبَ من المجلّد. */
@@ -78,6 +79,11 @@ export interface TrustAppOptions {
   /** صفحةُ التطويرِ الدنيا (TR-4): تُخدَمُ من هذا المجلّدِ بأسماءٍ ثلاثةٍ ثابتةٍ، فلا مسارَ يُبنى من الطلب. */
   readonly web?: { readonly dir: string };
   readonly languageOf?: (request: IncomingMessage) => string;
+  /**
+   * TR-7: مستلمُ أحداثِ Core (`createCoreEventReceiver`) على `POST /v1/events/core`. مصادقتُه HMAC سرِّ
+   * الاشتراكِ لا رمزُ حامل، فيُركَّبُ قبلَ منفذِ المصادقة. غيابُه يجعلُ المسارَ مجهولاً كأيِّ مسار.
+   */
+  readonly coreEvents?: Handler;
 }
 
 type Handler = (request: IncomingMessage, response: ServerResponse) => Promise<void>;
@@ -144,6 +150,10 @@ export function createTrustHandler(options: TrustAppOptions): Handler {
         return;
       }
       send(response, 201, enrolled.value);
+      return;
+    }
+    if (path === CORE_EVENTS_PATH && request.method === "POST" && options.coreEvents) {
+      await options.coreEvents(request, response);
       return;
     }
     let viewer: string | null;

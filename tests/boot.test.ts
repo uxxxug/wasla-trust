@@ -27,6 +27,28 @@ describe("boot", () => {
     expect(banner).toMatch(/memory store/);
   });
 
+  it("TR-7: mounts the Core event receiver only with a signing secret, and refuses a short one", async () => {
+    expect(bootFromEnv({ TRUST_DEV_AUTH: "1" }).banner).toMatch(/core events off/);
+    expect(() => bootFromEnv({ TRUST_DEV_AUTH: "1", CORE_EVENT_SIGNING_SECRET: "short" })).toThrow(DevAuthRefused);
+    expect(() =>
+      bootFromEnv({ TRUST_DEV_AUTH: "1", CORE_EVENT_SIGNING_SECRET: "k".repeat(32), CORE_EVENT_SIGNING_SECRET_PREVIOUS: "old" }),
+    ).toThrow(DevAuthRefused);
+    const off = bootFromEnv({ TRUST_DEV_AUTH: "1" }).server;
+    const on = bootFromEnv({ TRUST_DEV_AUTH: "1", CORE_EVENT_SIGNING_SECRET: "k".repeat(32) });
+    expect(on.banner).toMatch(/core events on/);
+    const status = async (server: import("node:http").Server) => {
+      await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+      const { port } = server.address() as import("node:net").AddressInfo;
+      const res = await fetch(`http://127.0.0.1:${port}/v1/events/core`, { method: "POST", body: "{}" });
+      await new Promise((r) => server.close(r));
+      return { status: res.status, body: await res.json() };
+    };
+    // Mounted: an unsigned body is refused by the signature check.
+    expect(await status(on.server)).toEqual({ status: 401, body: { code: "invalid_signature" } });
+    // Not mounted: the path is unknown and falls to authentication like any other.
+    expect(await status(off)).toEqual({ status: 401, body: { code: "unauthenticated" } });
+  });
+
   it("uses the PostgreSQL store when DATABASE_URL is set", async () => {
     const { server, banner } = bootFromEnv({ TRUST_DEV_AUTH: "1", DATABASE_URL: "postgresql://nobody@127.0.0.1:1/none" });
     expect(banner).toMatch(/postgres store/);

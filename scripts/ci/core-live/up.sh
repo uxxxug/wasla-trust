@@ -8,7 +8,15 @@
 #      `session.issue`) and one `service` credential, minted by CORE's own
 #      bootstrap commands — no token exists before this script runs;
 #   3. CORE's API (`node dist/server.js`, NODE_ENV=production so CORE refuses
-#      its in-memory backend).
+#      its in-memory backend);
+#   4. (TR-7) Trust's own database (`trust_core_live_trust`, Trust's migrations),
+#      a throw-away self-signed TLS certificate for 127.0.0.1, a random
+#      subscription signing secret, CORE's subscription of
+#      `https://127.0.0.1:$TRUST_RECEIVER_PORT/v1/events/core` to
+#      `core.identity.verified` (registered through CORE's own API), and CORE's
+#      relay (`node dist/relay.js`) trusting that certificate through
+#      NODE_EXTRA_CA_CERTS — CORE's https-only rule is kept, not bypassed.
+#      tests/core-live/identity-events.test.ts listens on that port.
 #
 # Output: `$CORE_LIVE_WORK/env` (KEY=VALUE, mode 600) and, under GitHub
 # Actions, the same lines appended to $GITHUB_ENV with every token masked first.
@@ -65,6 +73,47 @@ if [ -z "${up:-}" ]; then
   exit 1
 fi
 
+# ── TR-7: CORE delivers core.identity.verified to Trust over https ─────────────
+RECEIVER_PORT="${TRUST_RECEIVER_PORT:-18443}"
+psql_admin "DROP DATABASE IF EXISTS trust_core_live_trust WITH (FORCE)"
+psql_admin "CREATE DATABASE trust_core_live_trust"
+TRUST_DB="$PG_ADMIN_URL/trust_core_live_trust"
+( cd "$ROOT" && DATABASE_URL="$TRUST_DB" node scripts/db-migrate.mjs up ) >"$WORK/logs/trust-migrate.log"
+tail -n 1 "$WORK/logs/trust-migrate.log"
+
+TLS_DIR="$WORK/tls"
+mkdir -p "$TLS_DIR"
+openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj "/CN=127.0.0.1" \
+  -addext "subjectAltName=IP:127.0.0.1" -addext "basicConstraints=critical,CA:TRUE" \
+  -keyout "$TLS_DIR/key.pem" -out "$TLS_DIR/cert.pem" 2>/dev/null
+chmod 600 "$TLS_DIR/key.pem"
+EVENT_SECRET="$(openssl rand -hex 32)"
+
+sub_body="$(node -e 'process.stdout.write(JSON.stringify({subscriber:"wasla-trust",event_type:"core.identity.verified",endpoint_url:process.argv[1],signing_secret:process.argv[2]}))' \
+  "https://127.0.0.1:$RECEIVER_PORT/v1/events/core" "$EVENT_SECRET")"
+sub_status="$(curl -sS -o "$WORK/logs/subscription.json" -w '%{http_code}' -X POST "http://127.0.0.1:$CORE_PORT/v1/event-subscriptions" \
+  -H "authorization: Bearer $OPERATOR_TOKEN" -H "content-type: application/json" -H "x-correlation-id: trust-core-live-subscribe" \
+  --data-binary @- <<<"$sub_body")"
+unset sub_body
+if [ "$sub_status" != "201" ]; then
+  echo "core-live: CORE refused the event subscription (HTTP $sub_status)" >&2
+  exit 1
+fi
+SUBSCRIPTION_ID="$(json_field subscription_id <"$WORK/logs/subscription.json")"
+
+( env -C "$CORE_DIR" NODE_ENV=production DATABASE_URL="$CORE_DB" NODE_EXTRA_CA_CERTS="$TLS_DIR/cert.pem" \
+    OUTBOX_RELAY_INTERVAL_MS=200 EVENT_DELIVERY_INTERVAL_MS=200 INBOUND_DISPATCH_INTERVAL_MS=1000 NOTIFICATION_DISPATCH_INTERVAL_MS=1000 \
+    node dist/relay.js >"$WORK/logs/core-relay.log" 2>&1 & echo $! >"$WORK/core-relay.pid" )
+for _ in $(seq 1 40); do
+  if grep -q '"relay started"' "$WORK/logs/core-relay.log" 2>/dev/null; then relay=1; break; fi
+  sleep 0.25
+done
+if [ -z "${relay:-}" ]; then
+  echo "core-live: CORE relay did not start" >&2
+  tail -n 50 "$WORK/logs/core-relay.log" >&2 || true
+  exit 1
+fi
+
 ENV_FILE="$WORK/env"
 {
   echo "TRUST_REQUIRE_CORE_LIVE=1"
@@ -73,11 +122,17 @@ ENV_FILE="$WORK/env"
   echo "CORE_LIVE_OPERATOR_TOKEN=$OPERATOR_TOKEN"
   echo "CORE_LIVE_SERVICE_TOKEN=$SERVICE_TOKEN"
   echo "CORE_LIVE_SHA=$(git -C "$CORE_DIR" rev-parse HEAD)"
+  echo "CORE_LIVE_TRUST_DATABASE_URL=$TRUST_DB"
+  echo "CORE_LIVE_EVENT_SECRET=$EVENT_SECRET"
+  echo "CORE_LIVE_SUBSCRIPTION_ID=$SUBSCRIPTION_ID"
+  echo "CORE_LIVE_RECEIVER_PORT=$RECEIVER_PORT"
+  echo "CORE_LIVE_TLS_KEY=$TLS_DIR/key.pem"
+  echo "CORE_LIVE_TLS_CERT=$TLS_DIR/cert.pem"
 } >"$ENV_FILE"
 chmod 600 "$ENV_FILE"
 
 if [ -n "${GITHUB_ENV:-}" ]; then
-  for v in "$OPERATOR_TOKEN" "$SERVICE_TOKEN"; do echo "::add-mask::$v"; done
+  for v in "$OPERATOR_TOKEN" "$SERVICE_TOKEN" "$EVENT_SECRET"; do echo "::add-mask::$v"; done
   cat "$ENV_FILE" >>"$GITHUB_ENV"
 fi
-log "ready · CORE $(git -C "$CORE_DIR" rev-parse --short HEAD) on :$CORE_PORT · env in $ENV_FILE"
+log "ready · CORE $(git -C "$CORE_DIR" rev-parse --short HEAD) on :$CORE_PORT · relay delivering core.identity.verified to https://127.0.0.1:$RECEIVER_PORT · env in $ENV_FILE"
