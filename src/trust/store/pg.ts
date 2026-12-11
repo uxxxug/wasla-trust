@@ -754,13 +754,29 @@ export function createPgTrustStore(pool: PgPool, options: PgTrustStoreOptions = 
           full_name: string;
           identity_verified: boolean;
           qr_token_version: number;
+          v_status: string | null;
+          v_channel_type: string | null;
+          v_verified_at: Date | null;
         }>(
-          `select wasla_code, full_name, identity_verified, qr_token_version from trust_person
-            where identity_id = $1::uuid and erased_at is null and not is_blocked`,
+          // حالةُ `core.identity.verified` الدائمةُ تُقرأُ هنا كي يشملَها التصدير (حقُّ الوصول): ما تحفظُه Trust يُصدَّر.
+          `select p.wasla_code, p.full_name, p.identity_verified, p.qr_token_version,
+                  v.status as v_status, v.channel_type as v_channel_type, v.verified_at as v_verified_at
+             from trust_person p
+             left join trust_identity_verification v on v.identity_id = p.identity_id
+            where p.identity_id = $1::uuid and p.erased_at is null and not p.is_blocked`,
           [viewerId],
         );
         const p = rows[0];
-        return p === undefined ? { found: false } : { found: true, ...p };
+        if (p === undefined) return { found: false };
+        const { v_status, v_channel_type, v_verified_at, ...person } = p;
+        return {
+          found: true,
+          ...person,
+          identity_verification:
+            v_status === null
+              ? null
+              : { status: v_status, channel_type: v_channel_type, verified_at: v_verified_at?.toISOString() ?? null },
+        };
       });
     },
     circle: async (viewerId, circleId) => {

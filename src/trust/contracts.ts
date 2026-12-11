@@ -461,6 +461,17 @@ export async function readNetworkCircle(
   return ok(value.circle);
 }
 
+function exportedVerification(value: unknown): MyExportView["subject"]["identity_verification"] {
+  const v = record(value);
+  if (v === null || typeof v.status !== "string") return null;
+  return {
+    source: "wasla-core",
+    status: v.status,
+    channel_type: typeof v.channel_type === "string" ? v.channel_type : null,
+    verified_at: typeof v.verified_at === "string" ? v.verified_at : null,
+  };
+}
+
 /** `GET /v1/me/export` — حقُّ الوصولِ إلى بياناتي (TR-5): كلُّ ما تحفظُه Trust عنّي، في مستندٍ واحد. */
 export interface MyExportView {
   readonly schema: "trust.me.export.v1";
@@ -469,6 +480,16 @@ export interface MyExportView {
     readonly wasla_code: string;
     readonly display_name: string;
     readonly identity_verified: boolean;
+    /**
+     * حالةُ التوثيقِ الدائمةُ كما سلّمَها Core بحدثِ `core.identity.verified` (TR-7)، أو `null` إن لم يصل حدث.
+     * `principal_id` لا يُصدَّر: معرّفٌ داخليٌّ لـCore لا يعني صاحبَ البيانات، ومصدرُه Core نفسُه.
+     */
+    readonly identity_verification: {
+      readonly source: "wasla-core";
+      readonly status: string;
+      readonly channel_type: string | null;
+      readonly verified_at: string | null;
+    } | null;
   };
   /**
    * الشبكةُ كما يراها صاحبُها: علاقاتٌ ودوائرُ ودعواتٌ وتزكياتٌ وحدودٌ. تتضمّنُ ما يراه من
@@ -507,10 +528,12 @@ export async function exportMyData(
       wasla_code: code,
       display_name: typeof self.full_name === "string" ? self.full_name : "",
       identity_verified: self.identity_verified === true,
+      identity_verification: exportedVerification(self.identity_verification),
     },
     network: network.value,
     includes: [
       "card",
+      "identity_verification",
       "relationships",
       "circles",
       "incoming_invitations",
