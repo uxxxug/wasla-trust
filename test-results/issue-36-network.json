@@ -1,0 +1,36 @@
+{
+  "measured_at": "2026-12-11T12:56:14.480Z",
+  "browser": "chromium",
+  "device": "Pixel 7",
+  "profiles": {
+    "slow-4g": {
+      "fcp": 1200,
+      "lcp": 1200,
+      "load": 1298,
+      "settledMs": 3200,
+      "budget": {
+        "fcpMs": 1800,
+        "lcpMs": 2500
+      },
+      "network": {
+        "latencyMs": 562.5,
+        "downBps": 180000,
+        "upBps": 84375,
+        "cpuSlowdown": 4
+      }
+    },
+    "slow-3g": {
+      "fcp": 4252,
+      "lcp": 4252,
+      "load": 4567,
+      "settledMs": 11055,
+      "budget": null,
+      "network": {
+        "latencyMs": 2000,
+        "downBps": 50000,
+        "upBps": 50000,
+        "cpuSlowdown": 4
+      }
+    }
+  }
+}

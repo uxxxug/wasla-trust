@@ -56,6 +56,7 @@ node tools/schema-drift/drift.mjs --root …      # فحصُ التباعُد؛ 
 | `Verify without a database` | typecheck + build + كلُّ الاختبارات بلا قاعدة + `npm audit --omit=dev --audit-level=high` + فحصُ أسرار |
 | `Verify against PostgreSQL` | PostgreSQL 17 حقيقيّ: تطبيقُ الهجرات، حالتُها، ثمَّ كلُّ الاختباراتِ بلا تخطّي |
 | `Verify against real Core (bearer)` | يبني CORE عندَ `WASLA_CORE_SHA` المثبَّت، يشغّلُه على loopback (`scripts/ci/core-live/up.sh`)، ثمّ `tests/core-live` بلا تخطٍّ. أُضيفَت إلى `ci.yml` في #50 بعدَ اعتمادِ بصمتِه في #49 (البصمةُ `3f3126eb…`)، وتصيرُ فحصًا مطلوبًا في Ruleset `main` بعدَ أوّلِ نجاحٍ لها. تحديثُ الـSHA قرارٌ مقصودٌ في طلبٍ مستقلّ. **2026-12-11:** حُدِّثَ إلى رأسِ Core `d2fae18` (بعدَ `76f1b1e`) وصارتِ الوظيفةُ على Node 26 لأنّ Core يعلنُ `engines: node >=26`؛ محلّيًّا على PostgreSQL 18 وNode 26.15.0: `up.sh` جاهز، و`tests/core-live` 13/13 |
+| `Real browser (Issue 36)` | **معتمَدةُ البصمةِ (`090a2d37…`، خطوة 1/2) وتُضافُ في الطلبِ التالي:** Chromium حقيقيٌّ ضدَّ الخادمِ المبنيِّ في وضعِ التطوير: أوّلُ رسمٍ على Slow 4G (حاجزٌ FCP ≤ 1800 · LCP ≤ 2500، حدودُ MOVE Pro) و3G (قياسٌ وشرطُ حياة)، وانقطاعٌ ثمّ «أعِدِ المحاولة» مرّةً واحدة، وaxe WCAG 2 AA في الوضعين. تصيرُ فحصًا مطلوبًا بعدَ أوّلِ نجاحٍ لها |
 | `doc-gate` / `doc-gate-selftest` | بوّابةُ التوثيق (`docs/governance/GOVERNANCE.md`) |
 
 ## ٦. اختبارُ متصفّحٍ آليٍّ لصفحةِ TR-4 — ما جرى فعلاً وما لم يجرِ (لا اختبارَ مستخدمٍ بشريّ)
