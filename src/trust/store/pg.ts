@@ -37,6 +37,7 @@ import type {
 } from "../contracts.js";
 import { NETWORK_LIMITS } from "../contracts.js";
 import type { DevEnrollment } from "../enrollment.js";
+import type { IdentityVerificationSink, IdentityVerifiedFact } from "../../events/core-identity.js";
 import type { PgClient, PgPool } from "./db.js";
 
 const FAILED: NetworkStoreFailure = { code: "NETWORK_STORE_FAILED" };
@@ -49,7 +50,7 @@ export interface PgTrustStoreOptions {
   readonly codeBytes?: () => Uint8Array;
 }
 
-export interface PgTrustStore extends TrustNetworkStore, DevEnrollment {}
+export interface PgTrustStore extends TrustNetworkStore, DevEnrollment, IdentityVerificationSink {}
 
 /** عبارةٌ واحدةٌ لكلِّ أسبابِ الإخفاء — انظر رأسَ الملفّ. `$1` السائل، `$2` الرمز. */
 export const VISIBLE_TARGET = `
@@ -770,6 +771,50 @@ export function createPgTrustStore(pool: PgPool, options: PgTrustStoreOptions = 
     command: async (viewerId, command, args) => {
       if (!UUID.test(viewerId)) return err(FAILED);
       return tx("write", viewerId, (c, at) => runCommand(c, viewerId, command, args, at));
+    },
+    // `core.identity.verified` v1 (TR-7): صندوقُ الوارد + الحالةُ الدائمة + الإسقاط في معاملةٍ واحدة.
+    applyIdentityVerified: async (fact: IdentityVerifiedFact) => {
+      // TR-7: صندوقُ الواردِ والحالةُ الدائمةُ والإسقاطُ في معاملةٍ واحدة، مقفلةٍ على الهويّة؛ فلا يرى
+      // تسليمانِ متزامنانِ للحدثِ نفسِه أو لحدثينِ عن الهويّةِ نفسِها حالةً نصفَ مكتوبة.
+      const result = await tx("write", `core-identity:${fact.identity_id}`, async (c, at) => {
+        const seen = await c.query<{ body_sha256: string }>(
+          "select body_sha256 from trust_inbound_event where event_id = $1::uuid",
+          [fact.event_id],
+        );
+        if (seen.rows[0] !== undefined) {
+          return seen.rows[0].body_sha256 === fact.body_sha256 ? ("duplicate" as const) : ("conflict" as const);
+        }
+        const current = await c.query<{ newer: boolean }>(
+          `select (source_occurred_at > $2::timestamptz) as newer
+             from trust_identity_verification where identity_id = $1::uuid`,
+          [fact.identity_id, fact.occurred_at],
+        );
+        const stale = current.rows[0]?.newer === true;
+        await c.query(
+          `insert into trust_inbound_event (event_id, event_type, version, entity_id, occurred_at, body_sha256, outcome, received_at)
+           values ($1::uuid, $2, $3, $4::uuid, $5::timestamptz, $6, $7, $8::timestamptz)`,
+          [fact.event_id, fact.event_type, fact.version, fact.identity_id, fact.occurred_at, fact.body_sha256, stale ? "stale" : "applied", at],
+        );
+        if (stale) return "stale" as const;
+        await c.query(
+          `insert into trust_identity_verification
+             (identity_id, principal_id, status, channel_type, verified_at, source_event_id, source_occurred_at, updated_at)
+           values ($1::uuid, $2::uuid, 'verified', $3, $4::timestamptz, $5::uuid, $6::timestamptz, $7::timestamptz)
+           on conflict (identity_id) do update set
+             principal_id = excluded.principal_id, status = excluded.status, channel_type = excluded.channel_type,
+             verified_at = excluded.verified_at, source_event_id = excluded.source_event_id,
+             source_occurred_at = excluded.source_occurred_at, updated_at = excluded.updated_at`,
+          [fact.identity_id, fact.principal_id, fact.channel_type, fact.verified_at, fact.event_id, fact.occurred_at, at],
+        );
+        await c.query(
+          "update trust_person set identity_verified = true, updated_at = $2::timestamptz where identity_id = $1::uuid",
+          [fact.identity_id, at],
+        );
+        return "applied" as const;
+      });
+      if (!result.ok) return { ok: false as const, error: "unavailable" as const };
+      if (result.value === "conflict") return { ok: false as const, error: "conflict" as const };
+      return { ok: true as const, value: result.value };
     },
     enroll: async (input) => {
       const result = await tx("write", null, async (c) => {

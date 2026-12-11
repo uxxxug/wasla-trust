@@ -6,14 +6,52 @@
 
 ## ١. الحالةُ اليوم
 
-**Trust لا يستهلكُ ولا يُصدِرُ أيَّ حدثٍ حتى الآن.** لا صندوقَ وارد (inbox)، ولا صندوقَ صادر (outbox)،
-ولا ناقل. المجلّدُ `src/events/` غيرُ موجود؛ إنشاؤه يقعُ في تصنيفِ `contract-event` ويستلزمُ هذه الوثيقة.
+**Trust يستهلكُ حدثاً واحداً حقيقيّاً منذ TR-7 (2026-12-11): `core.identity.verified` v1** من Core، ولا يُصدِرُ
+أيَّ حدث. لا ناقلَ ولا صندوقَ صادر؛ صندوقُ الواردِ جدولٌ في قاعدةِ Trust (`trust_inbound_event`).
+
+### ١.١ `core.identity.verified` v1 — العقدُ والتسليمُ والاستهلاك
+
+| البند | القيمة |
+| --- | --- |
+| العقد | `wasla-core:contracts/events/core.identity.verified.v1.schema.json` (الحمولةُ `{identity_id, principal_id, channel_type, verified_at}`، `additionalProperties:false`) داخلَ `envelope.schema.json` (`producer: "wasla-core"`، `entity_type: "identity"`، `entity_id = identity_id`) |
+| متى يُصدِرُه Core | مرّةً واحدةً لكلِّ هويّةٍ **جديدة**: `POST /v1/identities` حينَ يُنشئُ هويّة، و`consumeIdentityLinked` حينَ يُنشئُ هويّة — كلاهما عبرَ صندوقِ Core الصادرِ في المعاملةِ نفسِها. التكرارُ لا يُصدِرُ شيئاً، و`event_id` ثابتٌ عبرَ المحاولاتِ والإحياء |
+| التسليم | `node dist/relay.js` في Core ← `DeliveryWorker`: `POST` إلى `https://<trust>/v1/events/core` بجسمِ الظرفِ كما هو، و`x-wasla-signature: sha256=<hex>` (HMAC-SHA256 على البايتاتِ الخامِ بسرِّ الاشتراك)، و`x-wasla-event-id`، و`x-wasla-delivery-attempt`. at-least-once: 2xx تسليم، و5xx/408/429/المهلة إعادةُ محاولةٍ بتراجعٍ أسّيّ (1s·2^n، 8 محاولات)، وأيُّ 4xx آخرَ يُميتُ التسليمَ فوراً (يُحيى بـ`npm run revive` في Core) |
+| الاشتراك | يسجّلُه مشغّلُ Core: `POST /v1/event-subscriptions {subscriber:"wasla-trust", event_type:"core.identity.verified", endpoint_url:"https://…/v1/events/core", signing_secret}` بصلاحيةِ `organization.write`. Core يرفضُ غيرَ `https` ويرفضُ سرّاً أقصرَ من 32؛ وTrust يحملُ السرَّ نفسَه في `CORE_EVENT_SIGNING_SECRET` (و`CORE_EVENT_SIGNING_SECRET_PREVIOUS` أثناءَ التدوير) ويرفضُ الإقلاعَ بسرٍّ أقصر |
+| المستهلك | `src/events/core-identity.ts` (التوقيعُ والعقد) و`src/events/receiver.ts` (المسار)، والمخزنانِ `applyIdentityVerified` في `src/trust/store/memory.ts` و`pg.ts` |
+| الترتيب | لا يَعِدُ Core بترتيبٍ بينَ الأحداث. حدثٌ واحدٌ لكلِّ هويّةٍ في v1، ومع ذلك يحفظُ Trust `occurred_at` لآخرِ حدثٍ مطبَّق: حدثٌ أقدمُ يُسجَّلُ `stale` ولا يُطبَّق |
+
+**جدولُ الأجوبة** (كلُّ جوابٍ رمزٌ فقط؛ لا يُعادُ الجسمُ ولا السرّ):
+
+| الحالة | الجواب | ما يفعلُه Core |
+| --- | --- | --- |
+| توقيعٌ صحيحٌ وعقدٌ صحيحٌ وحدثٌ جديد | `200 {outcome:"applied"}` — صندوقُ الوارد + `trust_identity_verification` + `trust_person.identity_verified` في معاملةٍ واحدة | تسليم |
+| المعرّفُ والبايتاتُ مسجَّلانِ سلفاً | `200 {outcome:"duplicate"}` بلا أثرٍ ثانٍ | تسليم |
+| حدثٌ أقدمُ من المطبَّقِ للهويّةِ نفسِها | `200 {outcome:"stale"}` يُسجَّلُ ولا يُطبَّق | تسليم |
+| توقيعٌ غائبٌ أو خاطئٌ أو على بايتاتٍ أخرى | `401 invalid_signature`، لا يُسجَّلُ شيء | يُميت |
+| ظرفٌ أو حمولةٌ تخالفُ العقد، أو `x-wasla-event-id` ≠ `event_id`، أو `producer` ≠ `wasla-core`، أو `entity_id` ≠ `identity_id` | `422 invalid_event` | يُميت |
+| نوعٌ أو إصدارٌ غيرُ `core.identity.verified` v1 | `422 unsupported_event` | يُميت |
+| `event_id` مسجَّلٌ ببايتاتٍ مختلفة | `409 event_id_conflict` | يُميت |
+| جسمٌ أكبرُ من 64 KiB | `413 payload_too_large` | يُميت |
+| تعذُّرُ المخزن | `503 store_unavailable`، لا يُسجَّلُ شيءٌ نصفَ تسجيل | يعيدُ المحاولة |
+
+**الإلغاءُ والتصحيحُ وانتهاءُ الوثائق — غيرُ موجودةٍ في Core، فلا يُدَّعى استهلاكُها.** v1 لا متغيّرَ له يُلغي التوثيق،
+ولا عمليّةَ في Core اليومَ تُعلّقُ هويّةً أو تُلغي ربطاً (الحالةُ `suspended` في مخطّطِ Core لا يكتبُها شيء)، ولا
+وثائقَ هويّةٍ لها تاريخُ انتهاءٍ في أيِّ مستودع. أكّدَ مهندسُ Core (2026-12-11) أنّه لن يخترعَ حدثاً بلا عمليّةٍ حقيقيّةٍ
+وراءَه، وأنّه إن أُضيفَ فسيكونُ عقداً مستقلّاً (مثلَ `core.identity.suspended.v1`/`reinstated.v1` مرتَّباً لكلِّ
+`entity_id` بـ`occurred_at`). ما يحمي Trust اليوم: (١) هويّةٌ يُعلّقُها Core يُرفَضُ كلُّ طلبٍ لها بـ`401` لأنّ الجلسةَ
+تُتحقَّقُ في كلِّ طلب (TR-6، `tests/core-live/real-core.test.ts`)؛ (٢) الجدولُ `trust_identity_verification.status`
+مفردتُه مغلقةٌ (`verified`) ويُوسَّعُ بهجرةٍ مع العقدِ الجديد، والترتيبُ بـ`source_occurred_at` قائمٌ من الآن.
+
+**الأذوناتُ المرتبطةُ بالتوثيق:** في Trust اليومَ مخرجٌ واحدٌ يعتمدُ على التوثيق: `identity.verified` في البطاقة
+(`GET /v1/me/card` و`POST /v1/network/people` والتصدير). يُقرأُ من القاعدةِ في كلِّ طلبٍ بلا ذاكرةٍ مؤقّتة، فتغيّرُ
+الحالةِ يظهرُ في القراءةِ التالية. لا أمرَ في Trust مشروطٌ بالتوثيق (التزكيةُ مشروطةٌ بمستوى العلاقة، لا بالتوثيق)،
+وإضافةُ شرطٍ كهذا قرارُ منتجٍ لا يُتّخذُ هنا.
 
 ## ٢. ما سيستهلكُه Trust — مقترحات
 
 | الاسم | الحالة | المالك | لماذا يحتاجُه Trust | إعادةُ المحاولةِ والفشل |
 | --- | --- | --- | --- | --- |
-| `core.identity.verified` v1 | **مسجَّلٌ في Core** (مستهلكوه المسجَّلون اليوم MOVE وMARKET فقط) | Core | معرفةُ أنّ هويّةً موثّقةٌ لعرضِ «موثّقُ الهويّة» على البطاقة | at-least-once؛ معالجٌ متساوي الأثرِ على `event_id` في صندوقِ واردِ Trust؛ الفشلُ يُبقي الحالةَ «غيرَ موثّق» (Fail-Closed). **يلزمُ إضافةُ TRUST إلى مستهلكيه في الكتالوج عندَ التنفيذ** |
+| `core.identity.verified` v1 | **مسجَّلٌ في Core ومُستهلَكٌ فعلاً منذ TR-7** (§١.١)؛ تحويلُ Trust في `contracts/registry.json` وكتالوجِ Core من `simulated` إلى `implemented` يجري في Core بعدَ الدمج | Core | معرفةُ أنّ هويّةً موثّقةٌ لعرضِ «موثّقُ الهويّة» على البطاقة | at-least-once؛ صندوقُ واردٍ دائمٌ على `event_id`؛ الفشلُ يُبقي الحالةَ «غيرَ موثّق» (Fail-Closed) |
 | `core.identity.public_handle_assigned` | **اقتراحُ اسمٍ فقط** — غيرُ موجودٍ في Core | Core | الحدثُ الوحيدُ الذي يُخبرُ Trust بـ`wasla_code` و`qr_token_version` لهويّةٍ (ADR 0021 يقولُ: «لا حدثَ» في المرحلة 0) | كذلك؛ رمزٌ لا يصلُ = لا بطاقة (`{found:false}`)، لا رمزٌ مولَّدٌ محلّياً في بيئةٍ غيرِ تطويريّة |
 | `core.identity.public_handle_rotated` | **اقتراحُ اسمٍ فقط** | Core | تدويرُ `qr_token_version` يُبطلُ الرموزَ القديمة | كذلك؛ تأخُّرُ الحدثِ يعني قبولَ رمزٍ قديمٍ مدّةَ التأخّر — يُقاسُ قبلَ الاعتماد |
 | `core.identity.erased` | **اقتراحُ اسمٍ فقط** | Core | محوُ الشخصِ من كلِّ ما يعرضُه Trust (`erased_at`، شاهدُ `wasla_code_tombstones`) | كذلك؛ الفشلُ يُعيدُ المحاولةَ ولا يُسقطُ الحدث |

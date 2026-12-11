@@ -8,13 +8,14 @@ import { afterAll, beforeAll, describe } from "vitest";
 import pg from "pg";
 import type { DevEnrollment } from "../../src/trust/enrollment.js";
 import type { TrustNetworkStore } from "../../src/trust/contracts.js";
+import type { IdentityVerificationSink } from "../../src/events/core-identity.js";
 import { createMemoryTrustStore, type Engagement, type Person } from "../../src/trust/store/memory.js";
 import { createPgTrustStore } from "../../src/trust/store/pg.js";
 import { DATABASE_URL, scratchSchema, type Scratch } from "../pg/harness.js";
 import { T0 } from "../helpers.js";
 
 export interface World {
-  readonly store: TrustNetworkStore & DevEnrollment;
+  readonly store: TrustNetworkStore & DevEnrollment & IdentityVerificationSink;
   readonly clock: { at: Date };
   seedPerson(person: Person): Promise<void>;
   seedEngagement(engagement: Engagement): Promise<void>;
@@ -43,7 +44,7 @@ const memory: Backend = {
 };
 
 const TABLES =
-  "circle_consent_log, circle_members, circles, network_endorsements, network_relationships, trust_engagement, wasla_code_tombstones, trust_person";
+  "circle_consent_log, circle_members, circles, network_endorsements, network_relationships, trust_engagement, wasla_code_tombstones, trust_identity_verification, trust_inbound_event, trust_person";
 
 function postgres(): Backend {
   let scratch: Scratch;

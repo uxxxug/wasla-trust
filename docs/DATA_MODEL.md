@@ -3,7 +3,7 @@
 > **القاعدة:** Trust يملكُ قاعدتَه وحدَه (`DATABASE_URL` الخاصّ به). لا جدولَ هنا يقرأُ قاعدةَ غيرِه، ولا مفتاحَ أجنبيّاً
 > إلى نظامٍ آخر. الهجراتُ في `migrations/NNNN_*.sql`، ويطبّقُها `scripts/db-migrate.mjs` ببصمةٍ لكلِّ ملفّ.
 
-## ١. الجداول (عندَ `0002_neutral_person.sql`)
+## ١. الجداول (عندَ `0003_core_identity_inbox.sql`)
 
 | الجدول | المالك | المصدر | ما فيه |
 | --- | --- | --- | --- |
@@ -15,6 +15,8 @@
 | `network_endorsements` | Trust | المستخدم | موافقةُ المزكّي وموافقةُ صاحبِ الملفّ، كلٌّ بسحبِها |
 | `trust_engagement` | — | Move (حدثٌ لم يُعرَّف) | **خارجَ الـMVP**؛ يبقى فارغاً، ولا يُقرأُ في الـMVP |
 | `wasla_code_tombstones` | Trust | النظام | رمزٌ ممحوٌّ لا يُعادُ إصدارُه |
+| `trust_inbound_event` | Trust | Core (`core.identity.verified` v1، TR-7) | **صندوقُ الوارد**: صفٌّ واحدٌ لكلِّ `event_id` (مفتاحٌ أساسيّ)، ونوعُه وإصدارُه و`entity_id` و`occurred_at` و`body_sha256` (بصمةُ البايتاتِ الموقَّعةِ لا الجسم، لتمييزِ التكرارِ من تبديلِ حدثٍ مسجَّل) و`outcome` (`applied`/`stale`) |
+| `trust_identity_verification` | **إسقاطٌ** لما أعلنَه Core | Core (`core.identity.verified` v1) | حالةُ التوثيقِ الدائمة لكلِّ `identity_id`: `principal_id`، `status` (مفردةٌ مغلقة: `verified`)، `channel_type`، `verified_at`، `source_event_id` (مفتاحٌ أجنبيٌّ إلى `trust_inbound_event`)، `source_occurred_at` (للترتيب). **بلا مفتاحٍ أجنبيٍّ إلى `trust_person`**: الحدثُ يصلُ عندَ إنشاءِ الهويّةِ في Core وقد يسبقُ وجودَ الشخصِ في Trust؛ والمشغّلُ `trust_person_verification_from_core` (قبلَ الإدراج) يعطي الشخصَ الذي يصلُ لاحقاً حالتَه |
 | `trust_schema_migrations` | Trust | `scripts/db-migrate.mjs` | رقمُ الهجرةِ واسمُها وبصمتُها `sha256`؛ تعديلُ هجرةٍ مطبَّقةٍ يُرفَض |
 
 ## ٢. أعمدةٌ موروثةٌ من Move أُزيلَت (H-3، TR-2)
@@ -23,6 +25,13 @@
 `rating_count`، `city_id`، `city_name_ar`، `city_name_en` — هذه حقائقُ Move، ونسخُها هنا كان يجعلُ Trust مالكاً ثانياً لكلماتٍ لا يعرّفُها.
 وأضافَ مكانَها `identity_verified`. لم تُعدَّلْ `0001` (الهجرةُ المطبَّقةُ ثابتة، وبصمتُها تُفحَص)، ولا بياناتَ فُقِدَت: لم تُطبَّقْ `0001`
 على أيِّ بيئةٍ مشتركة. يُثبتُ `tests/pg/schema.test.ts` الأعمدةَ الباقيةَ بالترتيب وغيابَ المحذوفة. ولا تراجعَ آليّاً: المفرداتُ المحذوفةُ لا تعودُ.
+
+### ١.١ `0003_core_identity_inbox.sql` (TR-7)
+
+أضافَ الجدولينِ والمشغّلَ أعلاه، ولم يمسَّ `0001`/`0002`. `trust_person.identity_verified` يبقى الإسقاطَ الذي تقرؤه
+البطاقة، ويُحدَّثُ في معاملةِ الحدثِ نفسِها (`applyIdentityVerified` في `src/trust/store/pg.ts`: قفلٌ استشاريٌّ على
+الهويّة، ثمّ فحصُ الصندوق، ثمّ الإدراج، ثمّ الحالة، ثمّ الإسقاط — أو لا شيء). لا تراجعَ آليّ: حذفُ الجدولينِ يُسقطُ
+سجلَّ ما سلّمَه Core. يُثبتُ `tests/pg/schema.test.ts` تفرّدَ `event_id` والمفردةَ المغلقةَ والمشغّل.
 
 ## ٣. مخزنُ PostgreSQL
 

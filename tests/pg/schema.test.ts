@@ -14,6 +14,8 @@ const TABLES = [
   "network_endorsements",
   "network_relationships",
   "trust_engagement",
+  "trust_identity_verification",
+  "trust_inbound_event",
   "trust_person",
   "wasla_code_tombstones",
 ];
@@ -48,7 +50,7 @@ describe.skipIf(!DATABASE_URL)("trust schema on PostgreSQL", () => {
     return error as { code?: string } | null;
   };
 
-  it("creates exactly the eight trust tables", async () => {
+  it("creates exactly the ten trust tables", async () => {
     const { rows } = await db.client.query(
       "select table_name from information_schema.tables where table_schema = $1 and table_name <> 'trust_schema_migrations' order by 1",
       [db.schema],
@@ -60,8 +62,49 @@ describe.skipIf(!DATABASE_URL)("trust schema on PostgreSQL", () => {
     const migrate = await loadMigrate();
     await migrate(db.client);
     const { rows } = await db.client.query("select version, checksum from trust_schema_migrations order by 1");
-    expect(rows.map((r) => r.version)).toEqual(["0001", "0002"]);
+    expect(rows.map((r) => r.version)).toEqual(["0001", "0002", "0003"]);
     expect(rows[0].checksum).toMatch(/^[0-9a-f]{64}$/);
+  });
+
+  it("0003: one inbox row per event_id, a closed verification vocabulary, and no FK to trust_person", async () => {
+    const E = "00000000-0000-4000-8000-0000000000e1";
+    const sha = "a".repeat(64);
+    await db.client.query("begin");
+    await db.client.query(
+      `insert into trust_inbound_event (event_id, event_type, version, entity_id, occurred_at, body_sha256, outcome)
+       values ($1, 'core.identity.verified', 1, $2, now(), $3, 'applied')`,
+      [E, A, sha],
+    );
+    expect(
+      (await fails(
+        `insert into trust_inbound_event (event_id, event_type, version, entity_id, occurred_at, body_sha256, outcome)
+         values ($1, 'core.identity.verified', 1, $2, now(), $3, 'applied')`,
+        [E, A, sha],
+      ))?.code,
+    ).toBe("23505");
+    // A verification may precede the person (no FK), but never invent a status or a channel.
+    await db.client.query(
+      `insert into trust_identity_verification (identity_id, principal_id, status, channel_type, verified_at, source_event_id, source_occurred_at)
+       values ($1, $2, 'verified', 'telegram', now(), $3, now())`,
+      [A, B, E],
+    );
+    for (const [status, channel] of [["pending", "telegram"], ["verified", "sms"]]) {
+      expect(
+        (await fails(
+          `insert into trust_identity_verification (identity_id, principal_id, status, channel_type, verified_at, source_event_id, source_occurred_at)
+           values ($1, $2, $3, $4, now(), $5, now())`,
+          [B, A, status, channel, E],
+        ))?.code,
+      ).toBe("23514");
+    }
+    // The trigger: a person inserted after the event takes the durable state.
+    await db.client.query(
+      "insert into trust_person (identity_id, wasla_code, full_name, identity_verified) values ($1, 'WSL-AAAA-AAAA-A', 'x', false)",
+      [A],
+    );
+    const { rows } = await db.client.query("select identity_verified from trust_person where identity_id = $1", [A]);
+    expect(rows).toEqual([{ identity_verified: true }]);
+    await db.client.query("rollback");
   });
 
   it("keeps a neutral person: no Move vocabulary, identity verification from Core", async () => {
