@@ -164,6 +164,11 @@ export function createMemoryTrustStore(options: MemoryTrustStoreOptions = {}): M
 
   const people = new Map<string, Person>();
   const verifications = new Map<string, IdentityVerificationRecord>();
+  /** ما يُصدَّرُ من حالةِ `core.identity.verified` الدائمة — الشكلُ نفسُه في `pg.ts`. */
+  const verificationRow = (identityId: string) => {
+    const v = verifications.get(identityId.toLowerCase());
+    return v === undefined ? null : { status: v.status, channel_type: v.channel_type, verified_at: v.verified_at };
+  };
   const inbox = new Map<string, { event_id: string; outcome: "applied" | "stale"; body_sha256: string }>();
   let failWrite = false;
   const byCode = new Map<string, string>();
@@ -523,6 +528,7 @@ export function createMemoryTrustStore(options: MemoryTrustStoreOptions = {}): M
         full_name: p.full_name,
         identity_verified: p.identity_verified,
         qr_token_version: p.qr_token_version,
+        identity_verification: verificationRow(p.identity_id),
       });
     },
     circle: async (viewerId, circleId) => {

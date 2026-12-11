@@ -14,7 +14,7 @@ import { createTrustServer } from "../../src/http/app.js";
 import { unsafeDevHeaderAuthenticator } from "../../src/http/auth.js";
 import { createCoreEventReceiver, CORE_EVENTS_PATH } from "../../src/events/receiver.js";
 import { signatureOf, type IdentityVerificationSink } from "../../src/events/core-identity.js";
-import { readMyCard } from "../../src/trust/contracts.js";
+import { exportMyData, readMyCard } from "../../src/trust/contracts.js";
 
 const SECRET = "s".repeat(40);
 
@@ -87,6 +87,29 @@ conformance("core.identity.verified consumer", (backend) => {
     const res = await deliver(url, envelope(nura.identity_id));
     expect(res).toEqual({ status: 200, body: { outcome: "applied" } });
     expect(await readMyCard(deps, nura.identity_id)).toMatchObject({ ok: true, value: { identity: { verified: true } } });
+  });
+
+  it("the data export carries the durable verification Trust holds (and null before any event)", async () => {
+    const nura = person({ identity_verified: false });
+    const w = await backend.world(nura);
+    const url = await receiverFor(w.store);
+    const deps = { store: w.store, signer: () => null };
+    const before = await exportMyData(deps, nura.identity_id, "2026-12-11T00:00:00.000Z");
+    expect(before).toMatchObject({ ok: true, value: { subject: { identity_verified: false, identity_verification: null } } });
+    const event = envelope(nura.identity_id, {}, { channel_type: "phone", verified_at: "2026-12-04T09:00:00.000Z" });
+    await deliver(url, event);
+    const after = await exportMyData(deps, nura.identity_id, "2026-12-11T00:00:00.000Z");
+    expect(after.ok).toBe(true);
+    if (!after.ok) return;
+    expect(after.value.subject).toEqual({
+      wasla_code: expect.any(String),
+      display_name: expect.any(String),
+      identity_verified: true,
+      identity_verification: { source: "wasla-core", status: "verified", channel_type: "phone", verified_at: "2026-12-04T09:00:00.000Z" },
+    });
+    expect(after.value.includes).toContain("identity_verification");
+    // معرّفُ Core الداخليُّ لا يُصدَّر.
+    expect(JSON.stringify(after.value)).not.toContain(String((event.payload as { principal_id: string }).principal_id));
   });
 
   it("the same event delivered again is a 200 duplicate with no second effect", async () => {
