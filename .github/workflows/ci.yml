@@ -170,3 +170,34 @@ jobs:
       - name: CORE log on failure
         if: failure()
         run: tail -n 100 .core-live/logs/core-api.log || true
+
+  browser:
+    # Issue #36: البنودُ 2 و3 و5 في متصفّحٍ حقيقيّ (Chromium) ضدَّ الخادمِ المبنيِّ في وضعِ التطوير
+    # (مخزنُ الذاكرة، بلا أسرار). البندانِ 1 و4 (هاتفٌ حقيقيّ وقارئُ شاشة) ميدانيّانِ ولا يُقاسانِ هنا.
+    name: Real browser (Issue 36)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "26"
+      - name: Install
+        run: npm ci --no-audit --no-fund
+      - name: Typecheck (including tests/browser)
+        run: npm run typecheck
+      - name: Build
+        run: npm run build
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+      - name: Slow 4G/3G first paint, offline then retry, axe WCAG 2 AA in light and dark
+        run: npm run test:browser
+      - name: Upload the network measurements
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: issue-36-network
+          path: test-results/
+          if-no-files-found: error
