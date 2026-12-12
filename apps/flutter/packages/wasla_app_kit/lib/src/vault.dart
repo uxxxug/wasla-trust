@@ -26,7 +26,15 @@ class SecureVault implements Vault {
           accountName: product.storageNamespace,
           accessibility: KeychainAccessibility.first_unlock_this_device,
         ),
-        mOptions: MacOsOptions(accountName: product.storageNamespace),
+        // The data-protection keychain needs a keychain-access-group
+        // entitlement, which only a build signed with an Apple Team ID can
+        // carry (errSecMissingEntitlement -34018 otherwise). Until the owner
+        // provides signing, macOS uses the login keychain, still per user and
+        // per product account name.
+        mOptions: MacOsOptions(
+          accountName: product.storageNamespace,
+          usesDataProtectionKeychain: false,
+        ),
         webOptions: WebOptions(
           dbName: product.storageNamespace,
           publicKey: product.storageNamespace,
