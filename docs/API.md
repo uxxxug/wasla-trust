@@ -136,7 +136,42 @@
 - **`401` و`403` هنا لا تخضعانِ لقاعدةِ No Block Oracle:** هذه مصادقةُ حسابٍ يملكُه السائلُ نفسُه، لا بحثٌ
   في شبكةِ أشخاصٍ آخرين؛ ولا تكشفُ `INVALID_CREDENTIALS` أيَّ فرقٍ بين بريدٍ مجهولٍ وكلمةِ مرورٍ خاطئة.
 
-## ٦. مخطَّطٌ في الدفعاتِ القادمة (غيرُ موجودٍ اليوم)
+## ٦. التحقّق (TR-9)
+
+المصادقةُ رمزُ الحسابِ الأصيل (`Authorization: Bearer`، TR-8) وحدَه، في كلِّ أوضاعِ الإقلاع. رمزٌ غائبٌ أو
+مجهولٌ ⇒ `401 {code:"UNAUTHENTICATED"}`، وحسابٌ موقوف ⇒ `403`. كلُّ جوابٍ `cache-control: no-store`.
+القواعدُ كلُّها في `docs/VERIFICATION.md`؛ **`grants_permissions` قيمتُه `false` دائماً**.
+
+| المسار | مَن | الجسم / الاستعلام | الأجوبة |
+| --- | --- | --- | --- |
+| `POST /v1/verification/cases` | أيُّ حساب | `{kind:"account"}` أو `{kind:"identity"\|"provider", evidence:{document_type, issuing_country, document_last4}}` | `201` قضيّةٌ بشكلِ الصاحب · `400 INVALID_REQUEST` · `409 LIVE_CASE_EXISTS` · `409 PREREQUISITE_MISSING` (مزوّدٌ بلا هويّةٍ سارية) |
+| `GET /v1/verification/cases` | الصاحب | — | `200 {cases:[…], level}` (قراءةُ الدليلِ تُسجَّل) |
+| `GET /v1/verification/level` | الصاحب | — | `200 {account_id, level, basis:[{kind, case_id, approval_expires_at}], grants_permissions:false}` |
+| `GET /v1/verification/cases/:id` | الصاحب | — | `200` · `404` (ومنه قضيّةُ غيرِك) |
+| `POST /v1/verification/cases/:id/submit` | الصاحب | `{}` لـ`account`؛ `{document_number}` (4–32 حرفاً/رقماً، آخرُ أربعٍ تطابقُ الدليل) للباقي | `200` · `400 EVIDENCE_MISMATCH`/`PROVIDER_REJECTED_INPUT` · `409 INVALID_TRANSITION` · `503 PROVIDER_UNAVAILABLE` |
+| `POST /v1/verification/cases/:id/withdraw` | الصاحب | — | `200` · `409 INVALID_TRANSITION` |
+| `POST /v1/verification/cases/:id/respond` | الصاحب | `{confirmation:true}` | `200` (`in_review`) · `409` |
+| `GET /v1/admin/verification/cases` | مراجع/مدير | `?status=&kind=&limit=1..200` (الافتراضيُّ الحالاتُ الحيّةُ بعدَ `open`) | `200 {cases:[…]}` **بلا دليل** (`has_evidence`)، وبلا قضايا السائلِ نفسِه، الأقدمُ أوّلاً · `403` |
+| `GET /v1/admin/verification/cases/:id` | المُسنَدُ (`purpose=review`) أو مدير (`purpose=admin_audit`) | `?purpose=` إلزاميّ | `200` القضيّةُ كاملةً (تُسجَّلُ القراءة) · `400` · `403 FORBIDDEN`/`NOT_ASSIGNED` |
+| `POST /v1/admin/verification/cases/:id/collect-provider-result` | مراجع/مدير | — | `200` (`pending_review`) أو `200 {status:"awaiting_provider", outcome:"pending"}` · `503` |
+| `POST /v1/admin/verification/cases/:id/assign` | مراجعٌ لنفسِه؛ مديرٌ لغيرِه | `{assignee_account_id?, expected_version?}` | `200` · `403` · `409 STALE`/`INVALID_TRANSITION` |
+| `POST /v1/admin/verification/cases/:id/request-information` | المُسنَد | `{reason_code: clearer_document\|additional_document\|confirm_details, expected_version?}` | `200` (مهلةُ 14 يوماً) · `403 NOT_ASSIGNED` |
+| `POST /v1/admin/verification/cases/:id/decide` | المُسنَد (ليس الصاحب) | `{decision:"approved"\|"rejected", reason_code, expected_version?}` | `200` · `403` · `409 STALE`/`PROVIDER_FAILED`/`INVALID_TRANSITION` |
+| `POST /v1/admin/verification/cases/:id/revoke` | مدير | `{reason_code: fraud_confirmed\|document_invalidated\|subject_request\|decision_error}` | `200` · `403` · `409` |
+| `GET /v1/admin/verification/reports` | مدير | — | `200 {counts:[{kind,status,count}], backlog:{waiting, oldest_waiting_since}, chain:{ok, entries, broken_at}, grants_permissions:false}` |
+| `GET /v1/admin/verification/decisions` | مدير | `?case_id=` | `200 {entries:[…]}` |
+| `GET /v1/admin/verification/decisions/verify` | مدير | — | `200 {ok, entries, broken_at}` |
+| `GET /v1/admin/verification/access-log` | مدير | `?case_id=&subject=` | `200 {entries:[{actor_account_id, purpose, fields, at, …}]}` |
+| `POST /v1/admin/verification/retention/run` | مدير | — | `200 {expired, information_expired, evidence_purged}` |
+| `POST /v1/admin/verification/subjects/:account_id/erase` | مدير (ليس نفسَه) | `{reason_code: subject_request\|account_closed\|legal_obligation}` | `200 {cases}` |
+
+- **أسبابُ الرفض:** `document_unreadable`، `document_expired`، `details_mismatch`، `provider_failed`، `suspected_fraud`،
+  `incomplete`، `other`. **أسبابُ الموافقة:** `evidence_sufficient`، `provider_clear_confirmed` (لنتيجةِ `clear` فقط).
+- **شكلُ الصاحب** لا يحملُ `assigned_reviewer_id` ولا `decided_by` ولا `provider_ref` ولا `provider_result`.
+- **`GET /v1/me/export`** يضيفُ `verification:{cases, level}` و`"verification_cases"` في `includes` حينَ يُركَّبُ التحقّق.
+- `404 {code:"not_found"}` لأيِّ مسارٍ أو فعلٍ آخرَ تحتَ البادئتين.
+
+## ٧. مخطَّطٌ في الدفعاتِ القادمة (غيرُ موجودٍ اليوم)
 
 | المسار المقترَح | القصّة | الدفعة |
 | --- | --- | --- |
