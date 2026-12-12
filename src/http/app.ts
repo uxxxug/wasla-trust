@@ -33,6 +33,8 @@ import {
 import { parseResolveBody } from "../trust/resolve.js";
 import { parseEnrollmentBody, type DevEnrollment } from "../trust/enrollment.js";
 import { bearerToken, type AccountErrorCode, type AccountService } from "../trust/accounts.js";
+import type { VerificationService } from "../verification/service.js";
+import { handleVerificationRoute } from "./verification-routes.js";
 import { AuthUnavailable, type Authenticator } from "./auth.js";
 import { CORE_EVENTS_PATH } from "../events/receiver.js";
 const BODY_LIMIT = 8 * 1024;
@@ -87,6 +89,11 @@ export interface TrustAppOptions {
   readonly coreEvents?: Handler;
   /** TR-8: الحساباتُ الأصيلةُ — مساراتُ `/v1/auth/*`. غيابُها يجعلُها مساراتٍ مجهولةً كأيِّ مسار. */
   readonly accounts?: AccountService;
+  /**
+   * TR-9: نظامُ التحقّق — مساراتُ `/v1/verification/*` و`/v1/admin/verification/*` بمصادقةِ الحسابِ
+   * الأصيل. يحتاجُ `accounts`؛ غيابُ أحدِهما يجعلُ المساراتِ مجهولةً كأيِّ مسار.
+   */
+  readonly verification?: VerificationService;
   /**
    * يصدّقُ آخرَ عنوانٍ في `x-forwarded-for` لحدِّ العميل — فقط خلفَ وكيلٍ عكسيٍّ يكتبُه بنفسِه
    * (`TRUST_TRUSTED_PROXY=1`). الافتراضيُّ: عنوانُ المقبس.
@@ -302,6 +309,16 @@ export function createTrustHandler(options: TrustAppOptions): Handler {
       send(response, 404, { code: "not_found" });
       return;
     }
+    if (options.accounts !== undefined && options.verification !== undefined) {
+      const handled = await handleVerificationRoute(
+        { accounts: options.accounts, verification: options.verification, send, body },
+        request,
+        response,
+        path,
+        url,
+      );
+      if (handled) return;
+    }
     let viewer: string | null;
     try {
       viewer = await options.authenticate(request);
@@ -401,7 +418,22 @@ export function createTrustHandler(options: TrustAppOptions): Handler {
         send(response, statusOf(result.error), { code: result.error });
         return;
       }
-      const payload = JSON.stringify(result.value);
+      let exported: unknown = result.value;
+      // TR-9: قضايا التحقّقِ بياناتُ صاحبِها، فتدخلُ التصدير (كلُّ جدولٍ جديدٍ يُضافُ — DATA_INVENTORY §٣).
+      // المشاهدُ في الوضعِ الأصيلِ معرّفُ الحساب؛ في وضعِ Core الإرثيِّ لا قضايا له فتكونُ القائمةُ فارغة.
+      if (options.verification !== undefined) {
+        const mine = await options.verification.mine({ account_id: viewer, role: "member" });
+        if (!mine.ok) {
+          send(response, 503, { code: mine.error });
+          return;
+        }
+        exported = {
+          ...result.value,
+          verification: { cases: mine.value.cases, level: mine.value.level },
+          includes: [...result.value.includes, "verification_cases"],
+        };
+      }
+      const payload = JSON.stringify(exported);
       response.writeHead(200, {
         "content-type": "application/json; charset=utf-8",
         "content-length": Buffer.byteLength(payload).toString(),

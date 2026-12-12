@@ -1,0 +1,158 @@
+/**
+ * الغرض: صلاحيّاتُ التحقّق (TR-9) على المخزنين: مَن يرى، مَن يُسنِد، مَن يقرّر، ومَن يقرأُ الدليل —
+ *   وأنَّ كلَّ قراءةٍ للدليلِ مسجَّلةٌ قبلَ إعادتِه. كلُّ رفضٍ هنا يجبُ ألّا يكتبَ شيئاً.
+ * الحالة: منفَّذ.
+ */
+import { expect, it } from "vitest";
+import { verificationConformance, type VerificationWorld } from "./verification-backends.js";
+import type { Principal } from "../../src/verification/service.js";
+
+const EVIDENCE = { document_type: "passport", issuing_country: "JO", document_last4: "4321" };
+
+function value<T>(r: { ok: true; value: T } | { ok: false; error: unknown }): T {
+  if (!r.ok) throw new Error(`expected ok, got ${JSON.stringify(r.error)}`);
+  return r.value;
+}
+
+async function caseInReview(w: VerificationWorld): Promise<{ subject: Principal; reviewer: Principal; id: string }> {
+  const subject = await w.account();
+  const reviewer = await w.account("reviewer");
+  const opened = value(await w.service.open(subject, { kind: "identity", evidence: EVIDENCE }));
+  value(await w.service.submit(subject, opened.case_id, { document_number: "P0004321" }));
+  value(await w.service.collectProviderResult("system", opened.case_id));
+  return { subject, reviewer, id: opened.case_id };
+}
+
+async function logLength(w: VerificationWorld, id: string): Promise<number> {
+  return value(await w.store.decisionLog(id)).length;
+}
+
+verificationConformance("verification authorization", (backend) => {
+  it("hides another member's case as not found, for every subject action", async () => {
+    const w = await backend.world();
+    const { id } = await caseInReview(w);
+    const stranger = await w.account();
+    const before = await logLength(w, id);
+    expect(await w.service.readOwn(stranger, id)).toEqual({ ok: false, error: "NOT_FOUND" });
+    expect(await w.service.withdraw(stranger, id)).toEqual({ ok: false, error: "NOT_FOUND" });
+    expect(await w.service.submit(stranger, id, {})).toEqual({ ok: false, error: "NOT_FOUND" });
+    expect(await w.service.respond(stranger, id, { confirmation: true })).toEqual({ ok: false, error: "NOT_FOUND" });
+    expect(await w.service.readOwn(stranger, "not-a-uuid")).toEqual({ ok: false, error: "NOT_FOUND" });
+    expect(await logLength(w, id)).toBe(before);
+  });
+
+  it("keeps members out of every staff operation", async () => {
+    const w = await backend.world();
+    const { id } = await caseInReview(w);
+    const member = await w.account();
+    expect(await w.service.queue(member, {})).toEqual({ ok: false, error: "FORBIDDEN" });
+    expect(await w.service.readForStaff(member, id, "review")).toEqual({ ok: false, error: "FORBIDDEN" });
+    expect(await w.service.assign(member, id, {})).toEqual({ ok: false, error: "FORBIDDEN" });
+    expect(await w.service.decide(member, id, { decision: "approved", reason_code: "evidence_sufficient" })).toEqual({
+      ok: false,
+      error: "FORBIDDEN",
+    });
+    expect(await w.service.collectProviderResult(member, id)).toEqual({ ok: false, error: "FORBIDDEN" });
+    expect(await w.service.report(member)).toEqual({ ok: false, error: "FORBIDDEN" });
+    expect(await w.service.decisionLog(member, null)).toEqual({ ok: false, error: "FORBIDDEN" });
+    expect(await w.service.accessLog(member, {})).toEqual({ ok: false, error: "FORBIDDEN" });
+    expect(await w.service.maintenance(member)).toEqual({ ok: false, error: "FORBIDDEN" });
+  });
+
+  it("forbids reviewing your own case, even for an admin, and hides it from your queue", async () => {
+    const w = await backend.world();
+    const admin = await w.account("admin");
+    const opened = value(await w.service.open(admin, { kind: "identity", evidence: EVIDENCE }));
+    value(await w.service.submit(admin, opened.case_id, { document_number: "P0004321" }));
+    value(await w.service.collectProviderResult("system", opened.case_id));
+    expect(value(await w.service.queue(admin, { status: "pending_review" })).some((c) => c.case_id === opened.case_id)).toBe(false);
+    expect(await w.service.assign(admin, opened.case_id, {})).toEqual({ ok: false, error: "FORBIDDEN" });
+    expect(await w.service.readForStaff(admin, opened.case_id, "admin_audit")).toEqual({ ok: false, error: "FORBIDDEN" });
+    const other = await w.account("admin");
+    expect(await w.service.assign(other, opened.case_id, { assignee_account_id: admin.account_id })).toEqual({
+      ok: false,
+      error: "FORBIDDEN",
+    });
+  });
+
+  it("lets only the assigned reviewer decide; reviewers cannot reassign; admins can, to staff only", async () => {
+    const w = await backend.world();
+    const { id, reviewer, subject } = await caseInReview(w);
+    const second = await w.account("reviewer");
+    const admin = await w.account("admin");
+    const member = await w.account();
+    expect(await w.service.assign(reviewer, id, { assignee_account_id: second.account_id })).toEqual({ ok: false, error: "FORBIDDEN" });
+    value(await w.service.assign(reviewer, id, {}));
+    expect(await w.service.assign(second, id, {})).toEqual({ ok: false, error: "FORBIDDEN" });
+    expect(await w.service.decide(second, id, { decision: "rejected", reason_code: "document_unreadable" })).toEqual({
+      ok: false,
+      error: "NOT_ASSIGNED",
+    });
+    expect(await w.service.readForStaff(second, id, "review")).toEqual({ ok: false, error: "NOT_ASSIGNED" });
+    expect(await w.service.assign(admin, id, { assignee_account_id: member.account_id })).toEqual({ ok: false, error: "INVALID_REQUEST" });
+    expect(await w.service.assign(admin, id, { assignee_account_id: subject.account_id })).toEqual({ ok: false, error: "FORBIDDEN" });
+    expect(await w.service.assign(admin, id, { assignee_account_id: reviewer.account_id })).toEqual({ ok: false, error: "INVALID_TRANSITION" });
+    value(await w.service.assign(admin, id, { assignee_account_id: second.account_id }));
+    expect(await w.service.decide(reviewer, id, { decision: "rejected", reason_code: "document_unreadable" })).toEqual({
+      ok: false,
+      error: "NOT_ASSIGNED",
+    });
+    value(await w.service.decide(second, id, { decision: "rejected", reason_code: "document_unreadable" }));
+  });
+
+  it("refuses a decision on a stale version without writing", async () => {
+    const w = await backend.world();
+    const { id, reviewer } = await caseInReview(w);
+    const assigned = value(await w.service.assign(reviewer, id, {}));
+    const before = await logLength(w, id);
+    expect(
+      await w.service.decide(reviewer, id, { decision: "approved", reason_code: "evidence_sufficient", expected_version: assigned.version - 1 }),
+    ).toEqual({ ok: false, error: "STALE" });
+    expect(await logLength(w, id)).toBe(before);
+  });
+
+  it("logs every evidence read with its purpose before returning it", async () => {
+    const w = await backend.world();
+    const { id, reviewer, subject } = await caseInReview(w);
+    const admin = await w.account("admin");
+    expect(await w.service.readForStaff(reviewer, id, undefined)).toEqual({ ok: false, error: "INVALID_REQUEST" });
+    expect(await w.service.readForStaff(reviewer, id, "admin_audit")).toEqual({ ok: false, error: "FORBIDDEN" });
+    value(await w.service.assign(reviewer, id, {}));
+    const read = value(await w.service.readForStaff(reviewer, id, "review"));
+    expect(read.evidence).toEqual(EVIDENCE);
+    value(await w.service.readForStaff(admin, id, "admin_audit"));
+    value(await w.service.readOwn(subject, id));
+    const log = value(await w.service.accessLog(admin, { case_id: id }));
+    expect(log.map((e) => [e.actor_account_id, e.purpose])).toEqual([
+      [reviewer.account_id, "review"],
+      [admin.account_id, "admin_audit"],
+      [subject.account_id, "subject_self"],
+    ]);
+    // الطابورُ لا يحملُ الدليل.
+    const queue = value(await w.service.queue(admin, {}));
+    expect(JSON.stringify(queue)).not.toContain("4321");
+  });
+
+  it("validates queue filters and caps the page", async () => {
+    const w = await backend.world();
+    const reviewer = await w.account("reviewer");
+    expect(await w.service.queue(reviewer, { status: "nope" })).toEqual({ ok: false, error: "INVALID_REQUEST" });
+    expect(await w.service.queue(reviewer, { kind: "nope" })).toEqual({ ok: false, error: "INVALID_REQUEST" });
+    expect(await w.service.queue(reviewer, { limit: "0" })).toEqual({ ok: false, error: "INVALID_REQUEST" });
+    expect(await w.service.queue(reviewer, { limit: "201" })).toEqual({ ok: false, error: "INVALID_REQUEST" });
+    expect(await w.service.queue(reviewer, { limit: "-1" })).toEqual({ ok: false, error: "INVALID_REQUEST" });
+    expect(value(await w.service.queue(reviewer, { limit: "200", kind: "account", status: "open" }))).toEqual(expect.any(Array));
+  });
+
+  it("reports counts, backlog and chain state to admins, with grants_permissions false", async () => {
+    const w = await backend.world();
+    await caseInReview(w);
+    const admin = await w.account("admin");
+    const report = value(await w.service.report(admin));
+    expect(report.grants_permissions).toBe(false);
+    expect(report.chain.ok).toBe(true);
+    expect(report.backlog.waiting).toBeGreaterThanOrEqual(1);
+    expect(report.counts.some((r) => r.kind === "identity" && r.status === "pending_review")).toBe(true);
+    expect(value(await w.service.verifyDecisionChain(admin)).ok).toBe(true);
+  });
+});

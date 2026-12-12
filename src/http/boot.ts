@@ -17,6 +17,10 @@ import { createPgTrustStore } from "../trust/store/pg.js";
 import { createHmacQrSigner } from "../trust/qr.js";
 import { createCoreEventReceiver, CoreEventSecretRefused } from "../events/receiver.js";
 import { createAccountService } from "../trust/accounts.js";
+import { createVerificationService } from "../verification/service.js";
+import { createMemoryVerificationStore } from "../verification/store.js";
+import { createPgVerificationStore } from "../verification/store-pg.js";
+import { kycProviderFromEnv, KycProviderRefused } from "../verification/kyc.js";
 
 export interface Booted {
   readonly server: Server;
@@ -54,6 +58,27 @@ export function bootFromEnv(
   // TR-8: الحساباتُ الأصيلةُ تعملُ على المخزنِ نفسِه ولا تحتاجُ Core؛ تسليمُ رمزِ الاستعادةِ منفذٌ
   // يُحقَنُ بمزوّدِ بريدٍ حقيقيٍّ حينَ يُعتمَد (EXT-OTP) — لا يُعادُ الرمزُ في أيِّ جواب.
   const accounts = createAccountService({ store });
+  // TR-9: التحقّقُ على المخزنِ نفسِه. مزوّدُ KYC من `TRUST_KYC_PROVIDER` (اختبارٌ حتميٌّ خارجَ الإنتاجِ
+  // وحدَه؛ لا مزوّدَ إنتاجيٌّ معتمَدٌ بعد ⇒ التقديمُ يعودُ `PROVIDER_UNAVAILABLE`).
+  let kyc;
+  try {
+    kyc = kycProviderFromEnv(env);
+  } catch (error) {
+    if (error instanceof KycProviderRefused) throw new DevAuthRefused(error.message);
+    throw error;
+  }
+  const verificationStore = pool
+    ? createPgVerificationStore(pool, { onError: (e) => console.error("wasla-trust: verification store error:", (e as { code?: string }).code ?? "unknown") })
+    : createMemoryVerificationStore();
+  const verification = createVerificationService({
+    store: verificationStore,
+    provider: kyc,
+    accountRole: async (id) => {
+      const found = await store.accountById(id);
+      if (!found.ok || found.value === null) return null;
+      return { role: found.value.role, active: found.value.status === "active" };
+    },
+  });
   const authenticate = auth.mode === "native" ? nativeSessionAuthenticator(accounts) : auth.authenticate;
   if (authenticate === null) throw new DevAuthRefused("authentication mode resolved without an authenticator.");
   if (env.TRUST_TRUSTED_PROXY !== undefined && env.TRUST_TRUSTED_PROXY !== "" && env.TRUST_TRUSTED_PROXY !== "1") {
@@ -63,6 +88,7 @@ export function bootFromEnv(
     deps: { store, signer: secret ? () => createHmacQrSigner(secret) : () => null },
     authenticate,
     accounts,
+    verification,
     trustProxy: env.TRUST_TRUSTED_PROXY === "1",
     ...(coreEvents ? { coreEvents } : {}),
     // التسجيلُ والصفحةُ التطويريّانِ لا يوجدانِ إلّا في وضعِ التطوير؛ في وضعِ Core يعودانِ مساراً مجهولاً.
@@ -70,7 +96,10 @@ export function bootFromEnv(
   });
   if (pool) server.on("close", () => void pool.end());
   const storeText = pool ? "postgres store" : "memory store";
-  const qrText = (secret ? ", qr signing" : ", qr off") + (coreEvents ? ", core events on" : ", core events off");
+  const qrText =
+    (secret ? ", qr signing" : ", qr off") +
+    (coreEvents ? ", core events on" : ", core events off") +
+    (kyc ? `, kyc ${kyc.name}${kyc.productionGrade ? "" : " (test only)"}` : ", kyc none");
   return {
     server,
     banner: auth.mode === "native"

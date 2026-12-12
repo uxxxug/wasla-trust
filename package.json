@@ -12,6 +12,7 @@
     "build": "tsc -p tsconfig.build.json",
     "start": "node dist/http/main.js",
     "ops:bootstrap-admin": "node dist/ops/bootstrap-admin.js",
+    "ops:verification-maintenance": "node dist/ops/verification-maintenance.js",
     "test": "vitest run",
     "test:watch": "vitest",
     "test:browser": "playwright test"
