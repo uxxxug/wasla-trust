@@ -32,6 +32,7 @@ import {
 } from "../trust/contracts.js";
 import { parseResolveBody } from "../trust/resolve.js";
 import { parseEnrollmentBody, type DevEnrollment } from "../trust/enrollment.js";
+import { bearerToken, type AccountErrorCode, type AccountService } from "../trust/accounts.js";
 import { AuthUnavailable, type Authenticator } from "./auth.js";
 import { CORE_EVENTS_PATH } from "../events/receiver.js";
 const BODY_LIMIT = 8 * 1024;
@@ -84,6 +85,8 @@ export interface TrustAppOptions {
    * الاشتراكِ لا رمزُ حامل، فيُركَّبُ قبلَ منفذِ المصادقة. غيابُه يجعلُ المسارَ مجهولاً كأيِّ مسار.
    */
   readonly coreEvents?: Handler;
+  /** TR-8: الحساباتُ الأصيلةُ — مساراتُ `/v1/auth/*`. غيابُها يجعلُها مساراتٍ مجهولةً كأيِّ مسار. */
+  readonly accounts?: AccountService;
 }
 
 type Handler = (request: IncomingMessage, response: ServerResponse) => Promise<void>;
@@ -104,6 +107,31 @@ function statusOf(code: TrustNetworkPublicErrorCode): number {
   if (code === "NETWORK_STORE_NOT_AVAILABLE" || code === "WASLA_QR_UNAVAILABLE") return 503;
   if (code === "INVALID" || code === "SELF") return 400;
   return 409;
+}
+
+/** TR-8: حالةُ HTTP لرمزِ خطأِ حسابٍ أصيل. قائمةٌ مغلقةٌ كي لا يتسرّبَ رمزٌ مجهولٌ كنجاح. */
+function accountStatusOf(code: AccountErrorCode): number {
+  switch (code) {
+    case "INVALID_REQUEST":
+    case "INVALID_EMAIL":
+    case "WEAK_PASSWORD":
+    case "RECOVERY_TOKEN_INVALID":
+      return 400;
+    case "EMAIL_TAKEN":
+      return 409;
+    case "INVALID_CREDENTIALS":
+    case "UNAUTHENTICATED":
+      return 401;
+    case "ACCOUNT_SUSPENDED":
+    case "FORBIDDEN":
+      return 403;
+    case "RATE_LIMITED":
+      return 429;
+    case "NOT_FOUND":
+      return 404;
+    case "ACCOUNT_STORE_UNAVAILABLE":
+      return 503;
+  }
 }
 
 async function body(request: IncomingMessage): Promise<unknown | null> {
@@ -154,6 +182,60 @@ export function createTrustHandler(options: TrustAppOptions): Handler {
     }
     if (path === CORE_EVENTS_PATH && request.method === "POST" && options.coreEvents) {
       await options.coreEvents(request, response);
+      return;
+    }
+    // TR-8: الحساباتُ الأصيلةُ — مستقلةٌ عن مصادقةِ Core، ولها مصادقتُها المعتمةُ (`Bearer`).
+    if (options.accounts !== undefined && path.startsWith("/v1/auth/")) {
+      const accounts = options.accounts;
+      const fail = (code: AccountErrorCode): void => {
+        send(response, accountStatusOf(code), { code });
+      };
+      const token = bearerToken(request.headers.authorization);
+      if (path === "/v1/auth/register" && request.method === "POST") {
+        const result = await accounts.register(await body(request));
+        if (!result.ok) return fail(result.error);
+        send(response, 201, result.value);
+        return;
+      }
+      if (path === "/v1/auth/login" && request.method === "POST") {
+        const result = await accounts.login(await body(request));
+        if (!result.ok) return fail(result.error);
+        send(response, 200, result.value);
+        return;
+      }
+      if (path === "/v1/auth/session" && request.method === "GET") {
+        const result = await accounts.session(token);
+        if (!result.ok) return fail(result.error);
+        send(response, 200, result.value);
+        return;
+      }
+      if (path === "/v1/auth/logout" && request.method === "POST") {
+        const result = await accounts.logout(token);
+        if (!result.ok) return fail(result.error);
+        response.writeHead(204, { "cache-control": "no-store" });
+        response.end();
+        return;
+      }
+      if (path === "/v1/auth/recover/request" && request.method === "POST") {
+        const result = await accounts.requestRecovery(await body(request));
+        if (!result.ok) return fail(result.error);
+        send(response, 202, { status: "accepted" });
+        return;
+      }
+      if (path === "/v1/auth/recover/confirm" && request.method === "POST") {
+        const result = await accounts.confirmRecovery(await body(request));
+        if (!result.ok) return fail(result.error);
+        send(response, 200, { ok: true });
+        return;
+      }
+      if (path.startsWith("/v1/auth/accounts/") && request.method === "PATCH") {
+        const accountId = path.slice("/v1/auth/accounts/".length);
+        const result = await accounts.updateAccount(token, accountId, await body(request));
+        if (!result.ok) return fail(result.error);
+        send(response, 200, result.value);
+        return;
+      }
+      send(response, 404, { code: "not_found" });
       return;
     }
     let viewer: string | null;

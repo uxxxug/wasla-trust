@@ -23,6 +23,14 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { WASLA_CODE_RANDOM_BYTES, waslaCodeFromBytes } from "../../domain/wasla-code.js";
 import type { DevEnrollment } from "../enrollment.js";
 import type { IdentityVerificationSink, IdentityVerifiedFact } from "../../events/core-identity.js";
+import type {
+  AccountRecord,
+  AccountStore,
+  AccountStoreFailure,
+  AuditRecord,
+  RecoveryRecord,
+  SessionRecord,
+} from "../accounts.js";
 import type { Result } from "../../domain/result.js";
 import { err, ok } from "../../domain/result.js";
 import type {
@@ -34,6 +42,7 @@ import type {
 import { NETWORK_LIMITS, RELATIONSHIP_LEVELS, type RelationshipLevel } from "../contracts.js";
 
 const FAILED: NetworkStoreFailure = { code: "NETWORK_STORE_FAILED" };
+const ACCOUNT_FAILED: AccountStoreFailure = { code: "ACCOUNT_STORE_FAILED" };
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const DAY = 24 * 60 * 60 * 1000;
 
@@ -125,7 +134,7 @@ export interface IdentityVerificationRecord {
   readonly source_occurred_at: string;
 }
 
-export interface MemoryTrustStore extends TrustNetworkStore, DevEnrollment, IdentityVerificationSink {
+export interface MemoryTrustStore extends TrustNetworkStore, DevEnrollment, IdentityVerificationSink, AccountStore {
   readonly verificationOf: (identityId: string) => IdentityVerificationRecord | undefined;
   readonly inboundEvents: () => readonly { event_id: string; outcome: "applied" | "stale"; body_sha256: string }[];
   /** يحاكي انقطاعَ القاعدةِ لاختبارِ 503 بلا أثرٍ جزئيّ. */
@@ -178,6 +187,23 @@ export function createMemoryTrustStore(options: MemoryTrustStoreOptions = {}): M
   const consent: ConsentEntry[] = [];
   const endorsements = new Map<string, Endorsement>();
   const engagements: Engagement[] = [];
+
+  // ── TR-8: الحساباتُ الأصيلةُ — نظيرُ جداولِ `0004_native_accounts.sql` في الذاكرة ────────────
+  const accounts = new Map<string, AccountRecord>();
+  const accountIdByEmail = new Map<string, string>();
+  const sessions = new Map<string, SessionRecord>();
+  const recoveryTokens = new Map<string, RecoveryRecord & { used_at: string | null }>();
+  const attempts: { scope: string; key_hash: string; account_id: string | null; result: string; created_at: string }[] = [];
+  const accountAudit: AuditRecord[] = [];
+  let auditSeq = 0;
+
+  function recordAudit(
+    entry: { event: string; account_id: string | null; actor_account_id: string | null; detail: string | null },
+    at: string,
+  ): void {
+    auditSeq += 1;
+    accountAudit.push({ id: auditSeq, ...entry, created_at: at });
+  }
 
   const stamp = (): string => now().toISOString();
 
@@ -835,6 +861,111 @@ export function createMemoryTrustStore(options: MemoryTrustStoreOptions = {}): M
     failNextWrite: () => {
       failWrite = true;
     },
+
+    // ── TR-8: الحساباتُ الأصيلةُ (نظيرُ جداولِ `0004` في الذاكرة) ──────────────────────────────
+    register: async ({ account, at, audit }) => {
+      if (accountIdByEmail.has(account.email)) return ok("email_taken");
+      accounts.set(account.account_id, account);
+      accountIdByEmail.set(account.email, account.account_id);
+      recordAudit(audit, at.toISOString());
+      return ok("ok");
+    },
+    accountByEmail: async (email) => {
+      const id = accountIdByEmail.get(email);
+      return ok(id === undefined ? null : accounts.get(id) ?? null);
+    },
+    accountById: async (accountId) => ok(accounts.get(accountId) ?? null),
+    sessionByTokenHash: async (tokenHash, at) => {
+      const session = [...sessions.values()].find((s) => s.token_hash === tokenHash);
+      if (session === undefined) return ok(null);
+      if (session.revoked_at !== null || Date.parse(session.expires_at) <= at.getTime()) return ok(null);
+      const account = accounts.get(session.account_id);
+      return ok(account === undefined ? null : { session, account });
+    },
+    issueSession: async ({ session, at, audit }) => {
+      sessions.set(session.session_id, session);
+      recordAudit(audit, at.toISOString());
+      return ok(undefined);
+    },
+    revokeSession: async ({ tokenHash, at, audit }) => {
+      const session = [...sessions.values()].find((s) => s.token_hash === tokenHash);
+      if (session === undefined) return ok(false);
+      // جلسةٌ مُبطَلةٌ سابقاً ليست جلسةً أُبطلَت الآن: `false` كي يميّزَ المنطقُ بينهما.
+      if (session.revoked_at !== null) return ok(false);
+      sessions.set(session.session_id, { ...session, revoked_at: at.toISOString() });
+      recordAudit(
+        { ...audit, account_id: session.account_id },
+        at.toISOString(),
+      );
+      return ok(true);
+    },
+    recordAttempt: async ({ scope, keyHash, accountId, result, at, audit }) => {
+      attempts.push({
+        scope,
+        key_hash: keyHash,
+        account_id: accountId,
+        result,
+        created_at: at.toISOString(),
+      });
+      recordAudit(audit, at.toISOString());
+      return ok(undefined);
+    },
+    attemptCount: async ({ scope, keyHash, since, result }) =>
+      ok(
+        attempts.filter(
+          (a) =>
+            a.scope === scope &&
+            a.key_hash === keyHash &&
+            Date.parse(a.created_at) >= since.getTime() &&
+            (result === undefined || a.result === result),
+        ).length,
+      ),
+    requestRecovery: async ({ token, at, audit }) => {
+      recoveryTokens.set(token.token_hash, { ...token, used_at: null });
+      recordAudit(audit, at.toISOString());
+      return ok(undefined);
+    },
+    completeRecovery: async ({ tokenHash, passwordHash, at, audit }) => {
+      const token = recoveryTokens.get(tokenHash);
+      if (token === undefined || token.used_at !== null || Date.parse(token.expires_at) <= at.getTime()) {
+        return ok(null);
+      }
+      const account = accounts.get(token.account_id);
+      if (account === undefined) return ok(null);
+      recoveryTokens.set(tokenHash, { ...token, used_at: at.toISOString() });
+      accounts.set(account.account_id, {
+        ...account,
+        password_hash: passwordHash,
+        updated_at: at.toISOString(),
+      });
+      for (const [id, session] of [...sessions.entries()]) {
+        if (session.account_id === account.account_id && session.revoked_at === null) {
+          sessions.set(id, { ...session, revoked_at: at.toISOString() });
+        }
+      }
+      recordAudit({ ...audit, account_id: account.account_id, actor_account_id: null }, at.toISOString());
+      return ok(account.account_id);
+    },
+    updateAccount: async ({ accountId, status, role, at, audit }) => {
+      const account = accounts.get(accountId);
+      if (account === undefined) return ok(null);
+      const updated: AccountRecord = {
+        ...account,
+        ...(status !== undefined ? { status } : {}),
+        ...(role !== undefined ? { role } : {}),
+        updated_at: at.toISOString(),
+      };
+      accounts.set(accountId, updated);
+      recordAudit(audit, at.toISOString());
+      return ok(updated);
+    },
+    auditEntries: async (accountId) =>
+      ok(
+        accountAudit
+          .filter((entry) => accountId === undefined || entry.account_id === accountId)
+          .slice()
+          .sort((a, b) => a.id - b.id),
+      ),
 
     enroll: async (input) => {
       // تصادمُ ٤٠ بتّاً نادر؛ وعشرُ محاولاتٍ ثمّ عطلٌ صريحٌ لا رمزٌ مكرَّر.
