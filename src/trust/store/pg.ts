@@ -38,9 +38,21 @@ import type {
 import { NETWORK_LIMITS } from "../contracts.js";
 import type { DevEnrollment } from "../enrollment.js";
 import type { IdentityVerificationSink, IdentityVerifiedFact } from "../../events/core-identity.js";
+import type {
+  AccountRecord,
+  AccountRole,
+  AccountStatus,
+  AccountStore,
+  AccountStoreFailure,
+  AuditEntryInput,
+  AuditRecord,
+  RecoveryRecord,
+  SessionRecord,
+} from "../accounts.js";
 import type { PgClient, PgPool } from "./db.js";
 
 const FAILED: NetworkStoreFailure = { code: "NETWORK_STORE_FAILED" };
+const ACCOUNT_FAILED: AccountStoreFailure = { code: "ACCOUNT_STORE_FAILED" };
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -50,7 +62,7 @@ export interface PgTrustStoreOptions {
   readonly codeBytes?: () => Uint8Array;
 }
 
-export interface PgTrustStore extends TrustNetworkStore, DevEnrollment, IdentityVerificationSink {}
+export interface PgTrustStore extends TrustNetworkStore, DevEnrollment, IdentityVerificationSink, AccountStore {}
 
 /** عبارةٌ واحدةٌ لكلِّ أسبابِ الإخفاء — انظر رأسَ الملفّ. `$1` السائل، `$2` الرمز. */
 export const VISIBLE_TARGET = `
@@ -127,6 +139,56 @@ function iso(value: unknown): string | null {
 }
 
 const ENDORSE_ELIGIBLE = new Set(["CIRCLE_MEMBER", "VERIFIED_COUNTERPART", "ACTIVE_ENGAGEMENT"]);
+
+interface AccountRow {
+  account_id: string;
+  email: string;
+  password_hash: string;
+  role: string;
+  status: string;
+  created_at: Date;
+  updated_at: Date;
+}
+
+function accountFrom(row: AccountRow): AccountRecord {
+  return {
+    account_id: row.account_id,
+    email: row.email,
+    password_hash: row.password_hash,
+    role: row.role as AccountRole,
+    status: row.status as AccountStatus,
+    created_at: row.created_at.toISOString(),
+    updated_at: row.updated_at.toISOString(),
+  };
+}
+
+interface SessionRow {
+  session_id: string;
+  account_id: string;
+  token_hash: string;
+  created_at: Date;
+  expires_at: Date;
+  revoked_at: Date | null;
+}
+
+function sessionFrom(row: SessionRow): SessionRecord {
+  return {
+    session_id: row.session_id,
+    account_id: row.account_id,
+    token_hash: row.token_hash,
+    created_at: row.created_at.toISOString(),
+    expires_at: row.expires_at.toISOString(),
+    revoked_at: row.revoked_at === null ? null : row.revoked_at.toISOString(),
+  };
+}
+
+async function writeAudit(c: PgClient, at: Date, entry: AuditEntryInput): Promise<void> {
+  await c.query(
+    `insert into trust_account_audit (account_id, actor_account_id, event, detail, created_at)
+     values ($1::uuid, $2::uuid, $3, $4, $5::timestamptz)`,
+    [entry.account_id, entry.actor_account_id, entry.event, entry.detail, at],
+  );
+}
 
 export function createPgTrustStore(pool: PgPool, options: PgTrustStoreOptions = {}): PgTrustStore {
   const now = options.now ?? (() => new Date());
@@ -831,6 +893,225 @@ export function createPgTrustStore(pool: PgPool, options: PgTrustStoreOptions = 
       if (!result.ok) return { ok: false as const, error: "unavailable" as const };
       if (result.value === "conflict") return { ok: false as const, error: "conflict" as const };
       return { ok: true as const, value: result.value };
+    },
+    // ── TR-8: الحساباتُ الأصيلةُ — كلُّ نداءٍ معاملةٌ واحدة (نظيرُ `memory.ts`) ────────────────
+    register: async ({ account, at, audit }) => {
+      const result = await tx("write", `account:email:${account.email}`, async (c) => {
+        await c.query("select pg_advisory_xact_lock(hashtextextended($1, 0))", [
+          `trust:account:email:${account.email}`,
+        ]);
+        const seen = await c.query("select 1 from trust_account where email = $1", [account.email]);
+        if (seen.rows.length > 0) return "email_taken" as const;
+        await c.query(
+          `insert into trust_account (account_id, email, password_hash, role, status, created_at, updated_at)
+           values ($1::uuid, $2, $3, $4, $5, $6::timestamptz, $7::timestamptz)`,
+          [account.account_id, account.email, account.password_hash, account.role, account.status, account.created_at, account.updated_at],
+        );
+        await writeAudit(c, at, audit);
+        return "ok" as const;
+      });
+      return result.ok ? ok(result.value) : err(ACCOUNT_FAILED);
+    },
+    accountByEmail: async (email) => {
+      const result = await tx("read", null, async (c) => {
+        const { rows } = await c.query<AccountRow>(
+          `select account_id::text, email, password_hash, role, status, created_at, updated_at
+             from trust_account where email = $1`,
+          [email],
+        );
+        return rows[0] === undefined ? null : accountFrom(rows[0]);
+      });
+      return result.ok ? ok(result.value) : err(ACCOUNT_FAILED);
+    },
+    accountById: async (accountId) => {
+      if (!UUID.test(accountId)) return ok(null);
+      const result = await tx("read", null, async (c) => {
+        const { rows } = await c.query<AccountRow>(
+          `select account_id::text, email, password_hash, role, status, created_at, updated_at
+             from trust_account where account_id = $1::uuid`,
+          [accountId],
+        );
+        return rows[0] === undefined ? null : accountFrom(rows[0]);
+      });
+      return result.ok ? ok(result.value) : err(ACCOUNT_FAILED);
+    },
+    sessionByTokenHash: async (tokenHash, at) => {
+      const result = await tx("read", null, async (c) => {
+        const { rows } = await c.query<
+          AccountRow & {
+            session_id: string;
+            token_hash: string;
+            session_created_at: Date;
+            expires_at: Date;
+            revoked_at: Date | null;
+          }
+        >(
+          `select a.account_id::text, a.email, a.password_hash, a.role, a.status, a.created_at, a.updated_at,
+                  s.session_id::text, s.token_hash,
+                  s.created_at as session_created_at, s.expires_at, s.revoked_at
+             from trust_account_session s
+             join trust_account a on a.account_id = s.account_id
+            where s.token_hash = $1
+              and s.revoked_at is null
+              and s.expires_at > $2::timestamptz`,
+          [tokenHash, at],
+        );
+        const row = rows[0];
+        if (row === undefined) return null;
+        const account = accountFrom(row);
+        const session = sessionFrom({
+          session_id: row.session_id,
+          account_id: account.account_id,
+          token_hash: row.token_hash,
+          created_at: row.session_created_at,
+          expires_at: row.expires_at,
+          revoked_at: row.revoked_at,
+        });
+        return { session, account };
+      });
+      return result.ok ? ok(result.value) : err(ACCOUNT_FAILED);
+    },
+    issueSession: async ({ session, at, audit }) => {
+      const result = await tx("write", `account:${session.account_id}`, async (c) => {
+        await c.query(
+          `insert into trust_account_session (session_id, account_id, token_hash, created_at, expires_at, revoked_at)
+           values ($1::uuid, $2::uuid, $3, $4::timestamptz, $5::timestamptz, null)`,
+          [session.session_id, session.account_id, session.token_hash, session.created_at, session.expires_at],
+        );
+        await writeAudit(c, at, audit);
+      });
+      return result.ok ? ok(undefined) : err(ACCOUNT_FAILED);
+    },
+    revokeSession: async ({ tokenHash, at, audit }) => {
+      const result = await tx("write", `session:${tokenHash}`, async (c) => {
+        const { rows } = await c.query<{ account_id: string }>(
+          "select account_id::text from trust_account_session where token_hash = $1",
+          [tokenHash],
+        );
+        const accountId = rows[0]?.account_id;
+        if (accountId === undefined) return false;
+        const updated = await c.query(
+          `update trust_account_session set revoked_at = $2::timestamptz
+            where token_hash = $1 and revoked_at is null`,
+          [tokenHash, at],
+        );
+        if (updated.rowCount === 1) {
+          await writeAudit(c, at, { ...audit, account_id: accountId });
+        }
+        return updated.rowCount === 1;
+      });
+      return result.ok ? ok(result.value) : err(ACCOUNT_FAILED);
+    },
+    recordAttempt: async ({ scope, keyHash, accountId, result, at, audit }) => {
+      const outcome = await tx("write", null, async (c) => {
+        await c.query(
+          `insert into trust_auth_attempt (scope, key_hash, account_id, result, created_at)
+           values ($1, $2, $3::uuid, $4, $5::timestamptz)`,
+          [scope, keyHash, accountId, result, at],
+        );
+        await writeAudit(c, at, audit);
+      });
+      return outcome.ok ? ok(undefined) : err(ACCOUNT_FAILED);
+    },
+    attemptCount: async ({ scope, keyHash, since, result }) => {
+      const outcome = await tx("read", null, async (c) => {
+        const { rows } = result === undefined
+          ? await c.query<{ count: number }>(
+              `select count(*)::int as count from trust_auth_attempt
+                where scope = $1 and key_hash = $2 and created_at >= $3::timestamptz`,
+              [scope, keyHash, since],
+            )
+          : await c.query<{ count: number }>(
+              `select count(*)::int as count from trust_auth_attempt
+                where scope = $1 and key_hash = $2 and created_at >= $3::timestamptz and result = $4`,
+              [scope, keyHash, since, result],
+            );
+        return rows[0]?.count ?? 0;
+      });
+      return outcome.ok ? ok(outcome.value) : err(ACCOUNT_FAILED);
+    },
+    requestRecovery: async ({ token, at, audit }) => {
+      const outcome = await tx("write", `recovery:${token.account_id}`, async (c) => {
+        await c.query(
+          `insert into trust_account_recovery_token (token_id, account_id, token_hash, created_at, expires_at, used_at)
+           values ($1::uuid, $2::uuid, $3, $4::timestamptz, $5::timestamptz, null)`,
+          [token.token_id, token.account_id, token.token_hash, token.created_at, token.expires_at],
+        );
+        await writeAudit(c, at, audit);
+      });
+      return outcome.ok ? ok(undefined) : err(ACCOUNT_FAILED);
+    },
+    completeRecovery: async ({ tokenHash, passwordHash, at, audit }) => {
+      const outcome = await tx("write", `recovery:${tokenHash}`, async (c) => {
+        const consumed = await c.query<{ account_id: string }>(
+          `update trust_account_recovery_token set used_at = $2::timestamptz
+            where token_hash = $1 and used_at is null and expires_at > $2::timestamptz
+            returning account_id::text`,
+          [tokenHash, at],
+        );
+        const accountId = consumed.rows[0]?.account_id;
+        if (accountId === undefined) return null;
+        await c.query(
+          `update trust_account set password_hash = $2, updated_at = $3::timestamptz
+            where account_id = $1::uuid`,
+          [accountId, passwordHash, at],
+        );
+        await c.query(
+          `update trust_account_session set revoked_at = $2::timestamptz
+            where account_id = $1::uuid and revoked_at is null`,
+          [accountId, at],
+        );
+        await writeAudit(c, at, {
+          event: audit.event,
+          account_id: accountId,
+          actor_account_id: null,
+          detail: audit.detail,
+        });
+        return accountId;
+      });
+      return outcome.ok ? ok(outcome.value) : err(ACCOUNT_FAILED);
+    },
+    updateAccount: async ({ accountId, status, role, at, audit }) => {
+      if (!UUID.test(accountId)) return ok(null);
+      const outcome = await tx("write", `account:${accountId}`, async (c) => {
+        const { rows } = await c.query<AccountRow>(
+          `update trust_account
+              set status = coalesce($2, status), role = coalesce($3, role), updated_at = $4::timestamptz
+            where account_id = $1::uuid
+            returning account_id::text, email, password_hash, role, status, created_at, updated_at`,
+          [accountId, status ?? null, role ?? null, at],
+        );
+        const row = rows[0];
+        if (row === undefined) return null;
+        await writeAudit(c, at, audit);
+        return accountFrom(row);
+      });
+      return outcome.ok ? ok(outcome.value) : err(ACCOUNT_FAILED);
+    },
+    auditEntries: async (accountId) => {
+      const outcome = await tx("read", null, async (c) => {
+        const { rows } = accountId === undefined
+          ? await c.query<{ id: string; account_id: string | null; actor_account_id: string | null; event: string; detail: string | null; created_at: Date }>(
+              `select id::text, account_id::text, actor_account_id::text, event, detail, created_at
+                 from trust_account_audit order by id asc`,
+            )
+          : await c.query<{ id: string; account_id: string | null; actor_account_id: string | null; event: string; detail: string | null; created_at: Date }>(
+              `select id::text, account_id::text, actor_account_id::text, event, detail, created_at
+                 from trust_account_audit where account_id = $1::uuid order by id asc`,
+              [accountId],
+            );
+        return rows.map(
+          (row): AuditRecord => ({
+            id: Number(row.id),
+            account_id: row.account_id,
+            actor_account_id: row.actor_account_id,
+            event: row.event,
+            detail: row.detail,
+            created_at: row.created_at.toISOString(),
+          }),
+        );
+      });
+      return outcome.ok ? ok(outcome.value) : err(ACCOUNT_FAILED);
     },
     enroll: async (input) => {
       const result = await tx("write", null, async (c) => {

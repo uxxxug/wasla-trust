@@ -16,6 +16,7 @@ import { createMemoryTrustStore } from "../trust/store/memory.js";
 import { createPgTrustStore } from "../trust/store/pg.js";
 import { createHmacQrSigner } from "../trust/qr.js";
 import { createCoreEventReceiver, CoreEventSecretRefused } from "../events/receiver.js";
+import { createAccountService } from "../trust/accounts.js";
 
 export interface Booted {
   readonly server: Server;
@@ -53,6 +54,9 @@ export function bootFromEnv(
   const server = createTrustServer({
     deps: { store, signer: secret ? () => createHmacQrSigner(secret) : () => null },
     authenticate: auth.authenticate,
+    // TR-8: الحساباتُ الأصيلةُ تعملُ على المخزنِ نفسِه ولا تحتاجُ Core؛ تسليمُ رمزِ الاستعادةِ منفذٌ
+    // يُحقَنُ لاحقاً بمزوّدِ بريدٍ (خارجَ نطاقِ هذه الدفعة، كـEXT-OTP في W5).
+    accounts: createAccountService({ store }),
     ...(coreEvents ? { coreEvents } : {}),
     // التسجيلُ والصفحةُ التطويريّانِ لا يوجدانِ إلّا في وضعِ التطوير؛ في وضعِ Core يعودانِ مساراً مجهولاً.
     ...(dev ? { devEnrollment: store, web: { dir: env.TRUST_WEB_DIR ?? "web" } } : {}),

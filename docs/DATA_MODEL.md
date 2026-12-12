@@ -3,7 +3,7 @@
 > **القاعدة:** Trust يملكُ قاعدتَه وحدَه (`DATABASE_URL` الخاصّ به). لا جدولَ هنا يقرأُ قاعدةَ غيرِه، ولا مفتاحَ أجنبيّاً
 > إلى نظامٍ آخر. الهجراتُ في `migrations/NNNN_*.sql`، ويطبّقُها `scripts/db-migrate.mjs` ببصمةٍ لكلِّ ملفّ.
 
-## ١. الجداول (عندَ `0003_core_identity_inbox.sql`)
+## ١. الجداول (عندَ `0004_native_accounts.sql`)
 
 | الجدول | المالك | المصدر | ما فيه |
 | --- | --- | --- | --- |
@@ -17,6 +17,11 @@
 | `wasla_code_tombstones` | Trust | النظام | رمزٌ ممحوٌّ لا يُعادُ إصدارُه |
 | `trust_inbound_event` | Trust | Core (`core.identity.verified` v1، TR-7) | **صندوقُ الوارد**: صفٌّ واحدٌ لكلِّ `event_id` (مفتاحٌ أساسيّ)، ونوعُه وإصدارُه و`entity_id` و`occurred_at` و`body_sha256` (بصمةُ البايتاتِ الموقَّعةِ لا الجسم، لتمييزِ التكرارِ من تبديلِ حدثٍ مسجَّل) و`outcome` (`applied`/`stale`) |
 | `trust_identity_verification` | **إسقاطٌ** لما أعلنَه Core | Core (`core.identity.verified` v1) | حالةُ التوثيقِ الدائمة لكلِّ `identity_id`: `principal_id`، `status` (مفردةٌ مغلقة: `verified`)، `channel_type`، `verified_at`، `source_event_id` (مفتاحٌ أجنبيٌّ إلى `trust_inbound_event`)، `source_occurred_at` (للترتيب). **بلا مفتاحٍ أجنبيٍّ إلى `trust_person`**: الحدثُ يصلُ عندَ إنشاءِ الهويّةِ في Core وقد يسبقُ وجودَ الشخصِ في Trust؛ والمشغّلُ `trust_person_verification_from_core` (قبلَ الإدراج) يعطي الشخصَ الذي يصلُ لاحقاً حالتَه |
+| `trust_account` | Trust | تسجيلٌ أصيل (TR-8) | حسابُ Trust أصيل: `account_id` (UUID)، `email` موحَّدٌ فريد، `password_hash` بصيغةِ `scrypt$N$r$p$salt$hash`، `role` (`member`/`reviewer`/`admin`)، `status` (`active`/`suspended`)، وطابعا الإنشاءِ والتحديث. **لا `identity_id` ولا مفتاحَ أجنبيَّ إلى `trust_person`** |
+| `trust_account_session` | Trust | النظام (TR-8) | جلسةُ حسابٍ: `token_hash` (sha256 للرمزِ المعتمِ وحدَه، فريد)، `created_at`، `expires_at`، و`revoked_at`. قيدُ عمرٍ صريحٌ يمنعُ جلسةً تنتهي قبلَ أن تبدأ |
+| `trust_account_recovery_token` | Trust | النظام (TR-8) | رمزُ استعادةِ وصولٍ لمرّةٍ واحدة: تجزئةُ الرمزِ وحدَها، وسقفُ عمر، و`used_at` يُمنعُ به إعادةُ الاستعمال |
+| `trust_auth_attempt` | Trust | النظام (TR-8) | محاولاتُ دخولٍ واستعادةٍ: `scope` (`login`/`recovery`)، و`key_hash` (sha256 للبريدِ لا البريدُ نفسُه)، و`account_id` (يصيرُ `null` بحذفِ الحساب)، و`result` (`failed`/`succeeded`/`blocked`)، و`created_at` أساسُ النافذةِ الزمنيّةِ لحدِّ التخمين |
+| `trust_account_audit` | Trust | النظام (TR-8) | سجلُّ تدقيقِ الحساباتِ إلحاقيٌّ فقط: `event` بمفرداتٍ مغلقة (`account.*`/`session.*`/`login.*`/`recovery.*`)، و`account_id` و`actor_account_id`، و`detail` ≤ 200، و`created_at`. مشغّلٌ يرفضُ `update` و`delete`. لا كلمةَ مرورٍ ولا رمزَ جلسةٍ فيه |
 | `trust_schema_migrations` | Trust | `scripts/db-migrate.mjs` | رقمُ الهجرةِ واسمُها وبصمتُها `sha256`؛ تعديلُ هجرةٍ مطبَّقةٍ يُرفَض |
 
 ## ٢. أعمدةٌ موروثةٌ من Move أُزيلَت (H-3، TR-2)
@@ -36,6 +41,19 @@
 **حقُّ الوصول:** `me` في المخزنين يقرأُ `trust_identity_verification` بربطٍ يساريّ، فيشملُ `GET /v1/me/export` الحالةَ
 والقناةَ وتاريخَ التوثيق — ما تحفظُه Trust عن الشخصِ يُصدَّرُ له. `principal_id` يبقى في الجدولِ لمطابقةِ ما أعلنَه Core
 ولا يُصدَّر؛ و`trust_inbound_event` سجلٌّ تشغيليٌّ لا يحملُ بياناتٍ شخصيّةً غيرَ `entity_id` وبصمةِ الجسم.
+
+### ١.٢ `0004_native_accounts.sql` (TR-8)
+
+أضافَ الجداولَ الخمسةَ أعلاه، ولم يمسَّ `0001`–`0003`. الحسابُ الأصيلُ مستقلٌّ عن Core: **لا عمودَ `identity_id`
+في أيِّ جدولٍ هنا ولا مفتاحَ أجنبيَّ إلى `trust_person`**، فلا ربطَ ضمنيّاً ولا صريحاً بينَ الحسابِ وهويّةِ Core.
+القاعدةُ تفرضُ ما تفرضُه الشيفرة: بريدٌ موحَّدٌ (`email = lower(btrim(email))`)، وتجزئةُ `scrypt` بصيغتِها،
+ودورٌ وحالةٌ من مفرداتٍ مغلقة، وتجزئةُ رمزٍ ستَّ عشريّةً بطولِ 64. الجلسةُ والاستعادةُ لا تُحفَظُ إلّا مجزّأتَيهما،
+فقراءةُ القاعدةِ لا تمنحُ جلسةً عاملة. و`trust_account_audit` يُنفِّذُ الإلحاقيّةَ بمشغّلٍ يرفضُ التعديلَ والحذفَ
+(بخلافِ `circle_consent_log` الذي يحرسُه تعليقٌ فقط)، فلا يُعادُ كتابةُ تاريخِ الحسابات.
+
+المخزنانِ ينفّذانِ `AccountStore` نفسَه: `src/trust/store/memory.ts` و`src/trust/store/pg.ts`؛ عملياتُ الكتابةِ في
+PostgreSQL كلُّها داخلَ `tx`، واستعادةُ الوصولِ تستهلكُ الرمزَ وتغيّرُ كلمةَ المرورِ وتُبطلُ كلَّ الجلساتِ في معاملةٍ
+واحدةٍ فلا يبقى نصفُ تغيير. لا تراجعَ آليّ: حذفُ الجداولِ يُسقطُ الحساباتِ وجلساتِها وسجلَّ تدقيقِها.
 
 ## ٣. مخزنُ PostgreSQL
 
@@ -61,5 +79,8 @@
 ## ٤. الاستبقاءُ والمحو
 
 - `circle_consent_log` إلحاقيٌّ: لا تحديثَ ولا حذفَ لصفوفِه؛ محوُ الشخصِ يجعلُ مراجعَه `null` (`on delete set null`).
+- `trust_account_audit` إلحاقيٌّ بمشغّلٍ في القاعدة، ولا يحملُ كلمةَ مرورٍ ولا رمزَ جلسةٍ ولا رمزَ استعادة.
+  الجلساتُ المنتهيةُ ورموزُ الاستعادةِ المستهلكةُ تبقى اليومَ بلا مهمّةِ تنظيفٍ آليّة؛ التنظيفُ جزءٌ من الاستبقاءِ
+  الآليِّ الذي لم يُبنَ بعد (`docs/DATA_INVENTORY.md` DI-1).
 - المحوُ نفسُه **حدثٌ من Core** (`core.identity.erased` مقترَح)، لا قرارٌ يتّخذُه Trust.
 - لا حذفَ لبياناتِ أيِّ بيئةٍ مشتركةٍ في هذا العمل؛ الاختباراتُ تعملُ في مخطّطاتٍ مؤقّتةٍ تُحذَفُ بعدَها (`tests/pg/harness.ts`).

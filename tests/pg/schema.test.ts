@@ -13,6 +13,11 @@ const TABLES = [
   "circles",
   "network_endorsements",
   "network_relationships",
+  "trust_account",
+  "trust_account_audit",
+  "trust_account_recovery_token",
+  "trust_account_session",
+  "trust_auth_attempt",
   "trust_engagement",
   "trust_identity_verification",
   "trust_inbound_event",
@@ -50,7 +55,7 @@ describe.skipIf(!DATABASE_URL)("trust schema on PostgreSQL", () => {
     return error as { code?: string } | null;
   };
 
-  it("creates exactly the ten trust tables", async () => {
+  it("creates exactly the fifteen trust tables", async () => {
     const { rows } = await db.client.query(
       "select table_name from information_schema.tables where table_schema = $1 and table_name <> 'trust_schema_migrations' order by 1",
       [db.schema],
@@ -62,7 +67,7 @@ describe.skipIf(!DATABASE_URL)("trust schema on PostgreSQL", () => {
     const migrate = await loadMigrate();
     await migrate(db.client);
     const { rows } = await db.client.query("select version, checksum from trust_schema_migrations order by 1");
-    expect(rows.map((r) => r.version)).toEqual(["0001", "0002", "0003"]);
+    expect(rows.map((r) => r.version)).toEqual(["0001", "0002", "0003", "0004"]);
     expect(rows[0].checksum).toMatch(/^[0-9a-f]{64}$/);
   });
 
@@ -104,6 +109,76 @@ describe.skipIf(!DATABASE_URL)("trust schema on PostgreSQL", () => {
     );
     const { rows } = await db.client.query("select identity_verified from trust_person where identity_id = $1", [A]);
     expect(rows).toEqual([{ identity_verified: true }]);
+    await db.client.query("rollback");
+  });
+
+  it("0004: native accounts are constrained, unlinked from Core, and audit is append-only", async () => {
+    const C = "00000000-0000-4000-8000-0000000000c1";
+    const S = "00000000-0000-4000-8000-0000000000c2";
+    const hash = "scrypt$16384$8$1$c2FsdA$aGFzaA";
+    await db.client.query("begin");
+    await db.client.query(
+      `insert into trust_account (account_id, email, password_hash, role, status, created_at, updated_at)
+       values ($1, 'person@example.com', $2, 'member', 'active', now(), now())`,
+      [C, hash],
+    );
+    // بريدٌ غيرُ موحَّد، أو تجزئةٌ ليست scrypt، أو دورٌ أو حالةٌ خارجَ المفردات: كلُّها مرفوضةٌ في القاعدة.
+    for (const [email, passwordHash, role, status] of [
+      ["Mixed@Example.com", hash, "member", "active"],
+      ["other@example.com", "plaintext", "member", "active"],
+      ["other@example.com", hash, "owner", "active"],
+      ["other@example.com", hash, "member", "deleted"],
+    ]) {
+      expect(
+        (await fails(
+          `insert into trust_account (account_id, email, password_hash, role, status, created_at, updated_at)
+           values ($1, $2, $3, $4, $5, now(), now())`,
+          [B, email, passwordHash, role, status],
+        ))?.code,
+      ).toBe("23514");
+    }
+    // سقفُ عمرِ الجلسةِ صريح: لا جلسةَ تنتهي قبلَ أن تبدأ.
+    expect(
+      (await fails(
+        `insert into trust_account_session (session_id, account_id, token_hash, created_at, expires_at)
+         values ($1, $2, $3, now(), now())`,
+        [S, C, "b".repeat(64)],
+      ))?.code,
+    ).toBe("23514");
+    // المحاولاتُ لا تعرفُ إلّا نطاقينِ ولا مفتاحاً إلّا مجزّأً.
+    for (const [scope, keyHash] of [["signup", "b".repeat(64)], ["login", "not-a-hash"]]) {
+      expect(
+        (await fails(
+          `insert into trust_auth_attempt (scope, key_hash, result, created_at) values ($1, $2, 'failed', now())`,
+          [scope, keyHash],
+        ))?.code,
+      ).toBe("23514");
+    }
+    await db.client.query(
+      `insert into trust_account_audit (account_id, actor_account_id, event, detail, created_at)
+       values ($1, null, 'account.registered', null, now())`,
+      [C],
+    );
+    expect(
+      (await fails(
+        `insert into trust_account_audit (account_id, event, detail, created_at)
+         values ($1, 'account.registered', $2, now())`,
+        [C, "x".repeat(201)],
+      ))?.code,
+    ).toBe("23514");
+    for (const statement of [
+      "update trust_account_audit set event = 'account.suspended' where account_id = $1",
+      "delete from trust_account_audit where account_id = $1",
+    ]) {
+      const error = (await fails(statement, [C])) as { code?: string; message?: string } | null;
+      expect(error?.message).toContain("append-only");
+    }
+    // الاستقلالُ عن Core: لا عمودَ هويّةٍ في أيِّ جدولِ حساب.
+    const { rows } = await db.client.query(
+      "select table_name, column_name from information_schema.columns where table_schema = $1 and column_name = 'identity_id' and (table_name like 'trust_account%' or table_name = 'trust_auth_attempt')",
+      [db.schema],
+    );
+    expect(rows).toEqual([]);
     await db.client.query("rollback");
   });
 
