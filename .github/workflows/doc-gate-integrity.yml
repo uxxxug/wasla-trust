@@ -23,11 +23,9 @@ permissions:
   actions: read
   checks: write
   pull-requests: read
-  # Private repository: listing commit statuses of the PR head (used to detect a
-  # status that impersonates a protected check name) is 403 for a job token
-  # without this scope. Public repositories allowed it anonymously; a private
-  # one does not. Read-only, job-scoped.
-  statuses: read
+  # `statuses: read` was needed only while Trust was private (2026-12-07). It is public again
+  # (2026-12-08) and the statuses endpoint answers anonymously, so the scope is not requested.
+  # If the repository returns to private, restore it — the check fails closed, never silently.
 
 concurrency:
   group: doc-gate-integrity-${{ github.event.workflow_run.head_sha }}
@@ -43,17 +41,12 @@ jobs:
         with:
           ref: ${{ github.event.repository.default_branch }}
           fetch-depth: 0
-          # Trust became a private repository on 2026-12-07. `git fetch` of the base branch and
-          # of the PR head — issued by this workflow and by tools/doc-gate/integrity.mjs — needs
-          # the job-scoped GITHUB_TOKEN; anonymous fetch worked only while the repository was
-          # public. Persisting the credential in the checkout's local git config is what makes
-          # those fetches authenticate without writing any secret into a file in the repository,
-          # an environment dump, or a log line. The token is read-only (`contents: read`) and
-          # expires with the job. The `doc-gate` job runs only the engine loaded from the base
-          # branch; `doc-gate-selftest` does run PR-controlled test code, and that code could read
-          # this read-only, job-scoped token from `.git/config` — which grants nothing a PR author
-          # with write access does not already have.
-          persist-credentials: true
+          # Trust is public again (2026-12-08): anonymous HTTPS fetch of the base branch and of
+          # the PR head is sufficient, so the read-only job token is not written into .git/config
+          # for a job that executes PR-controlled test code. Returning the repository to private
+          # requires `persist-credentials: true` again, or `git fetch` fails with "could not read
+          # Username" (tools/doc-gate/README.md).
+          persist-credentials: false
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
