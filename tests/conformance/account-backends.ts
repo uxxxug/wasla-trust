@@ -14,12 +14,15 @@ import {
   type AccountStore,
   type RecoveryDelivery,
 } from "../../src/trust/accounts.js";
+import type { TrustNetworkStore } from "../../src/trust/contracts.js";
 import { DATABASE_URL, scratchSchema, type Scratch } from "../pg/harness.js";
 import { T0 } from "../helpers.js";
 
 export interface AccountWorld {
   readonly service: AccountService;
   readonly store: AccountStore;
+  /** المخزنُ نفسُه من جهةِ الشبكة: التسجيلُ يُنشئُ الشخص، فيُرى هنا. */
+  readonly network: TrustNetworkStore;
   readonly clock: { at: Date };
   readonly deliveries: RecoveryDelivery[];
 }
@@ -29,7 +32,7 @@ export interface AccountBackend {
   world(): Promise<AccountWorld>;
 }
 
-function build(store: AccountStore, clock: { at: Date }): AccountWorld {
+function build(store: AccountStore & TrustNetworkStore, clock: { at: Date }): AccountWorld {
   const deliveries: RecoveryDelivery[] = [];
   const service = createAccountService({
     store,
@@ -38,7 +41,7 @@ function build(store: AccountStore, clock: { at: Date }): AccountWorld {
       deliveries.push(delivery);
     },
   });
-  return { service, store, clock, deliveries };
+  return { service, store, network: store, clock, deliveries };
 }
 
 const memory: AccountBackend = {
@@ -51,7 +54,7 @@ const memory: AccountBackend = {
 };
 
 const ACCOUNT_TABLES =
-  "trust_account_audit, trust_auth_attempt, trust_account_recovery_token, trust_account_session, trust_account";
+  "trust_account_audit, trust_auth_attempt, trust_account_recovery_token, trust_account_session, trust_account, trust_person";
 
 function postgres(): AccountBackend {
   let scratch: Scratch;

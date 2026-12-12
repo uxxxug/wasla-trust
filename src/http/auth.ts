@@ -45,7 +45,8 @@ export class DevAuthRefused extends Error {
     super(
       "wasla-trust refuses to start: " +
         (reason ||
-          "no authentication configured. Set CORE_BASE_URL to verify sessions against Core, " +
+          "no authentication configured. Set TRUST_AUTH_MODE=native for Trust's own accounts and sessions, " +
+            "CORE_BASE_URL (legacy TR-6) to verify sessions against Core, " +
             "or TRUST_DEV_AUTH=1 (outside production) for the UNSAFE x-identity-id header, local development only."),
     );
     this.name = "DevAuthRefused";
@@ -125,10 +126,40 @@ export function coreSessionAuthenticator(options: CoreSessionAuthOptions): Authe
   };
 }
 
+/**
+ * TR-8 (ADR 0001): **المصادقةُ الأصيلة** — الوضعُ الافتراضيُّ للإنتاج. رمزُ الحاملِ جلسةُ Trust المعتمة،
+ * والسائلُ `account_id` حسابِ Trust (وهو `identity_id` شخصِه في الشبكة). لا نداءَ لـCore.
+ * Fail-Closed: رمزٌ مجهولٌ/منتهٍ/مُبطَلٌ أو حسابٌ موقوف ⇒ `null` (401)؛ تعذّرُ المخزن ⇒ `AuthUnavailable` (503).
+ */
+export interface NativePrincipalSource {
+  readonly principal: (
+    token: string | null,
+  ) => Promise<{ ok: true; value: { readonly account_id: string } } | { ok: false; error: string }>;
+}
+
+const NATIVE_BEARER = /^Bearer ([A-Za-z0-9_-]{20,512})$/;
+
+export function nativeSessionAuthenticator(accounts: NativePrincipalSource): Authenticator {
+  return async (request) => {
+    const header = request.headers.authorization;
+    if (typeof header !== "string") return null;
+    const match = NATIVE_BEARER.exec(header);
+    if (match === null) return null;
+    const result = await accounts.principal(match[1]!);
+    if (result.ok) return result.value.account_id;
+    if (result.error === "ACCOUNT_STORE_UNAVAILABLE") throw new AuthUnavailable("account store");
+    return null;
+  };
+}
+
 export interface AuthConfig {
-  readonly authenticate: Authenticator;
-  /** `core` حينَ يُتحقَّقُ من الجلسةِ لدى Core، و`dev` للرأسِ التطويريّ. */
-  readonly mode: "core" | "dev";
+  /**
+   * `native` جلسةُ Trust الأصيلة (الافتراضيُّ المعلَن)، و`core` تحقّقُ جلسةِ Core (TR-6، وضعٌ قديمٌ
+   * اختياريّ)، و`dev` للرأسِ التطويريّ. في `native` يبني الإقلاعُ المصادِقَ من خدمةِ الحسابات؛
+   * `authenticate` هنا `null` لأنّ الخدمةَ لا تُعرَفُ قبلَ المخزن.
+   */
+  readonly mode: "native" | "core" | "dev";
+  readonly authenticate: Authenticator | null;
 }
 
 /**
@@ -144,8 +175,21 @@ export function authFromEnv(
   const production = env.NODE_ENV === "production";
   const coreUrl = env.CORE_BASE_URL;
   const dev = devModeEnabled(env);
+  const mode = env.TRUST_AUTH_MODE;
 
   if (production && dev) throw new DevAuthRefused("TRUST_DEV_AUTH=1 is forbidden when NODE_ENV=production.");
+  if (mode !== undefined && mode !== "" && mode !== "native" && mode !== "core") {
+    throw new DevAuthRefused("TRUST_AUTH_MODE must be 'native' or 'core'.");
+  }
+  if (mode === "native") {
+    // الحسابُ الأصيلُ لا يقبلُ الرأسَ التطويريَّ بجانبِه. `CORE_BASE_URL` مسموحٌ هنا لعميلِ Core
+    // (account-links، TR-10) لا للمصادقة: Core لا يُصدِرُ جلساتِ Trust.
+    if (dev) throw new DevAuthRefused("TRUST_AUTH_MODE=native and TRUST_DEV_AUTH=1 are mutually exclusive.");
+    return { mode: "native", authenticate: null };
+  }
+  if (mode === "core" && (coreUrl === undefined || coreUrl === "")) {
+    throw new DevAuthRefused("TRUST_AUTH_MODE=core requires CORE_BASE_URL.");
+  }
   if (coreUrl !== undefined && coreUrl !== "" && dev) {
     throw new DevAuthRefused("CORE_BASE_URL and TRUST_DEV_AUTH=1 are mutually exclusive.");
   }

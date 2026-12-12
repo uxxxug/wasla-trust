@@ -3,7 +3,7 @@
 > **القاعدة:** Trust يملكُ قاعدتَه وحدَه (`DATABASE_URL` الخاصّ به). لا جدولَ هنا يقرأُ قاعدةَ غيرِه، ولا مفتاحَ أجنبيّاً
 > إلى نظامٍ آخر. الهجراتُ في `migrations/NNNN_*.sql`، ويطبّقُها `scripts/db-migrate.mjs` ببصمةٍ لكلِّ ملفّ.
 
-## ١. الجداول (عندَ `0004_native_accounts.sql`)
+## ١. الجداول (عندَ `0005_account_hardening.sql`)
 
 | الجدول | المالك | المصدر | ما فيه |
 | --- | --- | --- | --- |
@@ -20,7 +20,7 @@
 | `trust_account` | Trust | تسجيلٌ أصيل (TR-8) | حسابُ Trust أصيل: `account_id` (UUID)، `email` موحَّدٌ فريد، `password_hash` بصيغةِ `scrypt$N$r$p$salt$hash`، `role` (`member`/`reviewer`/`admin`)، `status` (`active`/`suspended`)، وطابعا الإنشاءِ والتحديث. **لا `identity_id` ولا مفتاحَ أجنبيَّ إلى `trust_person`** |
 | `trust_account_session` | Trust | النظام (TR-8) | جلسةُ حسابٍ: `token_hash` (sha256 للرمزِ المعتمِ وحدَه، فريد)، `created_at`، `expires_at`، و`revoked_at`. قيدُ عمرٍ صريحٌ يمنعُ جلسةً تنتهي قبلَ أن تبدأ |
 | `trust_account_recovery_token` | Trust | النظام (TR-8) | رمزُ استعادةِ وصولٍ لمرّةٍ واحدة: تجزئةُ الرمزِ وحدَها، وسقفُ عمر، و`used_at` يُمنعُ به إعادةُ الاستعمال |
-| `trust_auth_attempt` | Trust | النظام (TR-8) | محاولاتُ دخولٍ واستعادةٍ: `scope` (`login`/`recovery`)، و`key_hash` (sha256 للبريدِ لا البريدُ نفسُه)، و`account_id` (يصيرُ `null` بحذفِ الحساب)، و`result` (`failed`/`succeeded`/`blocked`)، و`created_at` أساسُ النافذةِ الزمنيّةِ لحدِّ التخمين |
+| `trust_auth_attempt` | Trust | النظام (TR-8) | محاولاتُ دخولٍ واستعادةٍ وتسجيل: `scope` (`login`/`recovery` مفتاحُهما sha256 للبريد؛ و`login_client`/`register_client` منذ `0005` مفتاحُهما sha256 لعنوانِ العميل)، و`key_hash` (تجزئةٌ لا البريدُ ولا العنوانُ نفسُه)، و`account_id` (يصيرُ `null` بحذفِ الحساب)، و`result` (`failed`/`succeeded`/`blocked`)، و`created_at` أساسُ النافذةِ الزمنيّةِ لحدِّ التخمين |
 | `trust_account_audit` | Trust | النظام (TR-8) | سجلُّ تدقيقِ الحساباتِ إلحاقيٌّ فقط: `event` بمفرداتٍ مغلقة (`account.*`/`session.*`/`login.*`/`recovery.*`)، و`account_id` و`actor_account_id`، و`detail` ≤ 200، و`created_at`. مشغّلٌ يرفضُ `update` و`delete`. لا كلمةَ مرورٍ ولا رمزَ جلسةٍ فيه |
 | `trust_schema_migrations` | Trust | `scripts/db-migrate.mjs` | رقمُ الهجرةِ واسمُها وبصمتُها `sha256`؛ تعديلُ هجرةٍ مطبَّقةٍ يُرفَض |
 
@@ -54,6 +54,18 @@
 المخزنانِ ينفّذانِ `AccountStore` نفسَه: `src/trust/store/memory.ts` و`src/trust/store/pg.ts`؛ عملياتُ الكتابةِ في
 PostgreSQL كلُّها داخلَ `tx`، واستعادةُ الوصولِ تستهلكُ الرمزَ وتغيّرُ كلمةَ المرورِ وتُبطلُ كلَّ الجلساتِ في معاملةٍ
 واحدةٍ فلا يبقى نصفُ تغيير. لا تراجعَ آليّ: حذفُ الجداولِ يُسقطُ الحساباتِ وجلساتِها وسجلَّ تدقيقِها.
+
+### ١.٣ `0005_account_hardening.sql` (TR-8 تكميل، 2026-12-12)
+
+يوسّعُ قيدَ `trust_auth_attempt.scope` بنطاقين: `login_client` و`register_client` (حدُّ العميلِ فوقَ حدِّ البريد)؛
+لا يمسُّ `0004` ولا يُفقِدُ صفّاً لأنّ القيدَ يتّسعُ. لا تراجعَ آليّ (التضييقُ يُسقِطُ صفوفَ النطاقينِ الجديدين).
+
+**الشخصُ يولدُ مع الحساب (تغييرُ سلوكٍ بلا هجرة):** `register` يُدرِجُ في المعاملةِ نفسِها صفَّ `trust_person`
+بـ`identity_id = account_id` و`wasla_code` جديدٍ لم يُدفَن (يحترمُ `wasla_code_tombstones`) و`full_name` من
+`display_name` أو `null`. جداولُ الحساباتِ ما زالت بلا `identity_id` وبلا مفتاحٍ أجنبيٍّ إلى `trust_person`؛ الاتّجاهُ
+واحد: الشخصُ مفتاحُه معرّفُ الحساب. في وضعِ Core الإرثيِّ يبقى `identity_id` معرّفَ هويّةِ Core كما كان، ولا يتقاطعُ
+الفضاءانِ لأنّهما UUID عشوائيّة. ربطُ الحسابِ بهويّةِ Core المركزيّةِ (TR-10) يمرُّ عبرَ `POST /v1/account-links` في
+Core وحدَه، لا عبرَ هذا العمود.
 
 ## ٣. مخزنُ PostgreSQL
 
