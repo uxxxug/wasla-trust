@@ -55,7 +55,7 @@ export type RelationshipState = "saved" | "restricted" | "blocked";
 export interface Person {
   readonly identity_id: string;
   readonly wasla_code: string;
-  readonly full_name: string;
+  readonly full_name: string | null;
   readonly qr_token_version: number;
   /** حالةُ توثيقِ الهويّةِ كما يُعلنُها Core (`core.identity.verified`)؛ Trust لا يوثّقُ أحداً. */
   readonly identity_verified: boolean;
@@ -863,12 +863,86 @@ export function createMemoryTrustStore(options: MemoryTrustStoreOptions = {}): M
     },
 
     // ── TR-8: الحساباتُ الأصيلةُ (نظيرُ جداولِ `0004` في الذاكرة) ──────────────────────────────
-    register: async ({ account, at, audit }) => {
+    register: async ({ account, displayName, at, audit }) => {
       if (accountIdByEmail.has(account.email)) return ok("email_taken");
+      // نظيرُ المعاملةِ في `pg.ts`: الحسابُ وشخصُه معاً، أو لا شيء.
+      let code: string | null = null;
+      for (let attempt = 0; attempt < 10 && code === null; attempt += 1) {
+        const candidate = waslaCodeFromBytes(codeBytes());
+        if (!byCode.has(candidate) && !tombstones.has(candidate)) code = candidate;
+      }
+      if (code === null || people.has(account.account_id)) return err(ACCOUNT_FAILED);
       accounts.set(account.account_id, account);
       accountIdByEmail.set(account.email, account.account_id);
+      people.set(account.account_id, {
+        identity_id: account.account_id,
+        wasla_code: code,
+        full_name: displayName,
+        qr_token_version: 1,
+        identity_verified: false,
+        erased_at: null,
+        is_blocked: false,
+        is_staff: false,
+      });
+      byCode.set(code, account.account_id);
       recordAudit(audit, at.toISOString());
-      return ok("ok");
+      return ok({ wasla_code: code });
+    },
+    sessionsOf: async (accountId, at) =>
+      ok(
+        [...sessions.values()]
+          .filter((s) => s.account_id === accountId && s.revoked_at === null && Date.parse(s.expires_at) > at.getTime())
+          .sort((a, b) => (a.created_at === b.created_at ? byText(a.session_id, b.session_id) : a.created_at < b.created_at ? 1 : -1)),
+      ),
+    revokeSessionById: async ({ accountId, sessionId, at, audit }) => {
+      const session = sessions.get(sessionId);
+      if (session === undefined || session.account_id !== accountId || session.revoked_at !== null) return ok(false);
+      if (Date.parse(session.expires_at) <= at.getTime()) return ok(false);
+      sessions.set(sessionId, { ...session, revoked_at: at.toISOString() });
+      recordAudit(audit, at.toISOString());
+      return ok(true);
+    },
+    revokeSessions: async ({ accountId, exceptSessionId, at, audit }) => {
+      let count = 0;
+      for (const [id, session] of [...sessions.entries()]) {
+        if (session.account_id !== accountId || session.revoked_at !== null || id === exceptSessionId) continue;
+        sessions.set(id, { ...session, revoked_at: at.toISOString() });
+        count += 1;
+      }
+      recordAudit({ ...audit, detail: `revoked=${count}` }, at.toISOString());
+      return ok(count);
+    },
+    changePassword: async ({ accountId, passwordHash, keepSessionId, at, audit }) => {
+      const account = accounts.get(accountId);
+      if (account === undefined) return ok(false);
+      accounts.set(accountId, { ...account, password_hash: passwordHash, updated_at: at.toISOString() });
+      for (const [id, session] of [...sessions.entries()]) {
+        if (session.account_id === accountId && session.revoked_at === null && id !== keepSessionId) {
+          sessions.set(id, { ...session, revoked_at: at.toISOString() });
+        }
+      }
+      recordAudit(audit, at.toISOString());
+      return ok(true);
+    },
+    listAccounts: async ({ limit, afterEmail }) =>
+      ok(
+        [...accounts.values()]
+          .filter((a) => afterEmail === null || a.email > afterEmail)
+          .sort((a, b) => byText(a.email, b.email))
+          .slice(0, limit),
+      ),
+    bootstrapAdmin: async ({ email, at }) => {
+      const id = accountIdByEmail.get(email);
+      const account = id === undefined ? undefined : accounts.get(id);
+      if (account === undefined) return ok("not_found");
+      if ([...accounts.values()].some((a) => a.role === "admin" && a.status === "active")) return ok("admin_exists");
+      if (account.status !== "active") return ok("not_active");
+      accounts.set(account.account_id, { ...account, role: "admin", updated_at: at.toISOString() });
+      recordAudit(
+        { event: "account.bootstrap_admin", account_id: account.account_id, actor_account_id: null, detail: "first_admin" },
+        at.toISOString(),
+      );
+      return ok("promoted");
     },
     accountByEmail: async (email) => {
       const id = accountIdByEmail.get(email);

@@ -895,7 +895,7 @@ export function createPgTrustStore(pool: PgPool, options: PgTrustStoreOptions = 
       return { ok: true as const, value: result.value };
     },
     // ── TR-8: الحساباتُ الأصيلةُ — كلُّ نداءٍ معاملةٌ واحدة (نظيرُ `memory.ts`) ────────────────
-    register: async ({ account, at, audit }) => {
+    register: async ({ account, displayName, at, audit }) => {
       const result = await tx("write", `account:email:${account.email}`, async (c) => {
         await c.query("select pg_advisory_xact_lock(hashtextextended($1, 0))", [
           `trust:account:email:${account.email}`,
@@ -907,8 +907,122 @@ export function createPgTrustStore(pool: PgPool, options: PgTrustStoreOptions = 
            values ($1::uuid, $2, $3, $4, $5, $6::timestamptz, $7::timestamptz)`,
           [account.account_id, account.email, account.password_hash, account.role, account.status, account.created_at, account.updated_at],
         );
+        // الحسابُ وشخصُه في المعاملةِ نفسِها: `identity_id` = `account_id` (ADR 0001، LEGACY_IDENTIFIERS).
+        for (let attempt = 0; attempt < 10; attempt += 1) {
+          const code = waslaCodeFromBytes(codeBytes());
+          const inserted = await c.query<{ id: string }>(
+            `insert into trust_person (identity_id, wasla_code, full_name, identity_verified, created_at, updated_at)
+             select $1::uuid, $2, $3, false, $4::timestamptz, $4::timestamptz
+              where not exists (select 1 from wasla_code_tombstones where wasla_code = $2)
+             on conflict (wasla_code) do nothing
+             returning identity_id::text as id`,
+            [account.account_id, code, displayName, at],
+          );
+          if (inserted.rows[0]?.id) {
+            await writeAudit(c, at, audit);
+            return { wasla_code: code };
+          }
+        }
+        throw new Error("no free wasla_code");
+      });
+      return result.ok ? ok(result.value) : err(ACCOUNT_FAILED);
+    },
+    sessionsOf: async (accountId, at) => {
+      if (!UUID.test(accountId)) return ok([]);
+      const result = await tx("read", null, async (c) => {
+        const { rows } = await c.query<{
+          session_id: string; account_id: string; token_hash: string; created_at: Date; expires_at: Date; revoked_at: Date | null;
+        }>(
+          `select session_id::text, account_id::text, token_hash, created_at, expires_at, revoked_at
+             from trust_account_session
+            where account_id = $1::uuid and revoked_at is null and expires_at > $2::timestamptz
+            order by created_at desc, session_id::text collate "C" asc`,
+          [accountId, at],
+        );
+        return rows.map(sessionFrom);
+      });
+      return result.ok ? ok(result.value) : err(ACCOUNT_FAILED);
+    },
+    revokeSessionById: async ({ accountId, sessionId, at, audit }) => {
+      if (!UUID.test(sessionId) || !UUID.test(accountId)) return ok(false);
+      const result = await tx("write", `account:${accountId}`, async (c) => {
+        const updated = await c.query(
+          `update trust_account_session set revoked_at = $3::timestamptz
+            where session_id = $1::uuid and account_id = $2::uuid and revoked_at is null and expires_at > $3::timestamptz`,
+          [sessionId, accountId, at],
+        );
+        if (updated.rowCount === 1) await writeAudit(c, at, audit);
+        return updated.rowCount === 1;
+      });
+      return result.ok ? ok(result.value) : err(ACCOUNT_FAILED);
+    },
+    revokeSessions: async ({ accountId, exceptSessionId, at, audit }) => {
+      const result = await tx("write", `account:${accountId}`, async (c) => {
+        const updated = await c.query(
+          `update trust_account_session set revoked_at = $3::timestamptz
+            where account_id = $1::uuid and revoked_at is null
+              and ($2::uuid is null or session_id <> $2::uuid)`,
+          [accountId, exceptSessionId, at],
+        );
+        const count = updated.rowCount ?? 0;
+        await writeAudit(c, at, { ...audit, detail: `revoked=${count}` });
+        return count;
+      });
+      return result.ok ? ok(result.value) : err(ACCOUNT_FAILED);
+    },
+    changePassword: async ({ accountId, passwordHash, keepSessionId, at, audit }) => {
+      const result = await tx("write", `account:${accountId}`, async (c) => {
+        const updated = await c.query(
+          "update trust_account set password_hash = $2, updated_at = $3::timestamptz where account_id = $1::uuid",
+          [accountId, passwordHash, at],
+        );
+        if (updated.rowCount !== 1) return false;
+        await c.query(
+          `update trust_account_session set revoked_at = $3::timestamptz
+            where account_id = $1::uuid and revoked_at is null and session_id <> $2::uuid`,
+          [accountId, keepSessionId, at],
+        );
         await writeAudit(c, at, audit);
-        return "ok" as const;
+        return true;
+      });
+      return result.ok ? ok(result.value) : err(ACCOUNT_FAILED);
+    },
+    listAccounts: async ({ limit, afterEmail }) => {
+      const result = await tx("read", null, async (c) => {
+        const { rows } = await c.query<AccountRow>(
+          `select account_id::text, email, password_hash, role, status, created_at, updated_at
+             from trust_account
+            where ($1::text is null or email collate "C" > $1::text collate "C")
+            order by email collate "C" asc
+            limit $2`,
+          [afterEmail, limit],
+        );
+        return rows.map(accountFrom);
+      });
+      return result.ok ? ok(result.value) : err(ACCOUNT_FAILED);
+    },
+    bootstrapAdmin: async ({ email, at }) => {
+      const result = await tx("write", "account:bootstrap-admin", async (c) => {
+        const { rows } = await c.query<{ account_id: string; status: string }>(
+          "select account_id::text, status from trust_account where email = $1 for update",
+          [email],
+        );
+        const target = rows[0];
+        if (target === undefined) return "not_found" as const;
+        const admins = await c.query("select 1 from trust_account where role = 'admin' and status = 'active' limit 1");
+        if (admins.rows.length > 0) return "admin_exists" as const;
+        if (target.status !== "active") return "not_active" as const;
+        await c.query(
+          "update trust_account set role = 'admin', updated_at = $2::timestamptz where account_id = $1::uuid",
+          [target.account_id, at],
+        );
+        await writeAudit(c, at, {
+          event: "account.bootstrap_admin",
+          account_id: target.account_id,
+          actor_account_id: null,
+          detail: "first_admin",
+        });
+        return "promoted" as const;
       });
       return result.ok ? ok(result.value) : err(ACCOUNT_FAILED);
     },

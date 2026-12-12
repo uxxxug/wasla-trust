@@ -87,6 +87,11 @@ export interface TrustAppOptions {
   readonly coreEvents?: Handler;
   /** TR-8: الحساباتُ الأصيلةُ — مساراتُ `/v1/auth/*`. غيابُها يجعلُها مساراتٍ مجهولةً كأيِّ مسار. */
   readonly accounts?: AccountService;
+  /**
+   * يصدّقُ آخرَ عنوانٍ في `x-forwarded-for` لحدِّ العميل — فقط خلفَ وكيلٍ عكسيٍّ يكتبُه بنفسِه
+   * (`TRUST_TRUSTED_PROXY=1`). الافتراضيُّ: عنوانُ المقبس.
+   */
+  readonly trustProxy?: boolean;
 }
 
 type Handler = (request: IncomingMessage, response: ServerResponse) => Promise<void>;
@@ -116,6 +121,7 @@ function accountStatusOf(code: AccountErrorCode): number {
     case "INVALID_EMAIL":
     case "WEAK_PASSWORD":
     case "RECOVERY_TOKEN_INVALID":
+    case "CURRENT_PASSWORD_INVALID":
       return 400;
     case "EMAIL_TAKEN":
       return 409;
@@ -132,6 +138,21 @@ function accountStatusOf(code: AccountErrorCode): number {
     case "ACCOUNT_STORE_UNAVAILABLE":
       return 503;
   }
+}
+
+/**
+ * عنوانُ العميلِ لحدِّ المحاولات. لا يُصدَّقُ `x-forwarded-for` إلّا حينَ يُعلَنُ وكيلٌ موثوقٌ صراحةً
+ * (`trustProxy`)، وإلّا فعنوانُ المقبس: رأسٌ يحدّدُه العميلُ لا يُفلِتُه من الحدّ.
+ */
+function clientOf(request: IncomingMessage, trustProxy: boolean): string | null {
+  if (trustProxy) {
+    const forwarded = request.headers["x-forwarded-for"];
+    if (typeof forwarded === "string") {
+      const last = forwarded.split(",").map((part) => part.trim()).filter((part) => part.length > 0).pop();
+      if (last !== undefined) return last;
+    }
+  }
+  return request.socket?.remoteAddress ?? null;
 }
 
 async function body(request: IncomingMessage): Promise<unknown | null> {
@@ -151,6 +172,7 @@ async function body(request: IncomingMessage): Promise<unknown | null> {
 }
 
 export function createTrustHandler(options: TrustAppOptions): Handler {
+  const trustProxy = options.trustProxy === true;
   const languageOf =
     options.languageOf ?? ((request: IncomingMessage) => (request.headers["x-language"] === "en" ? "en" : "ar"));
 
@@ -191,14 +213,15 @@ export function createTrustHandler(options: TrustAppOptions): Handler {
         send(response, accountStatusOf(code), { code });
       };
       const token = bearerToken(request.headers.authorization);
+      const context = { client: clientOf(request, trustProxy) };
       if (path === "/v1/auth/register" && request.method === "POST") {
-        const result = await accounts.register(await body(request));
+        const result = await accounts.register(await body(request), context);
         if (!result.ok) return fail(result.error);
         send(response, 201, result.value);
         return;
       }
       if (path === "/v1/auth/login" && request.method === "POST") {
-        const result = await accounts.login(await body(request));
+        const result = await accounts.login(await body(request), context);
         if (!result.ok) return fail(result.error);
         send(response, 200, result.value);
         return;
@@ -233,6 +256,47 @@ export function createTrustHandler(options: TrustAppOptions): Handler {
         const result = await accounts.updateAccount(token, accountId, await body(request));
         if (!result.ok) return fail(result.error);
         send(response, 200, result.value);
+        return;
+      }
+      if (path === "/v1/auth/password" && request.method === "POST") {
+        const result = await accounts.changePassword(token, await body(request));
+        if (!result.ok) return fail(result.error);
+        send(response, 200, { ok: true });
+        return;
+      }
+      if (path === "/v1/auth/sessions" && request.method === "GET") {
+        const result = await accounts.sessions(token);
+        if (!result.ok) return fail(result.error);
+        send(response, 200, { sessions: result.value });
+        return;
+      }
+      if (path === "/v1/auth/sessions/revoke-others" && request.method === "POST") {
+        const result = await accounts.revokeOtherSessions(token);
+        if (!result.ok) return fail(result.error);
+        send(response, 200, result.value);
+        return;
+      }
+      const sessionRevoke = /^\/v1\/auth\/sessions\/([^/]+)\/revoke$/.exec(path);
+      if (sessionRevoke !== null && request.method === "POST") {
+        const result = await accounts.revokeSession(token, sessionRevoke[1]!);
+        if (!result.ok) return fail(result.error);
+        response.writeHead(204, { "cache-control": "no-store" });
+        response.end();
+        return;
+      }
+      if (path === "/v1/auth/accounts" && request.method === "GET") {
+        const result = await accounts.listAccounts(token, {
+          limit: url.searchParams.get("limit"),
+          after: url.searchParams.get("after"),
+        });
+        if (!result.ok) return fail(result.error);
+        send(response, 200, result.value);
+        return;
+      }
+      if (path === "/v1/auth/audit" && request.method === "GET") {
+        const result = await accounts.auditLog(token, url.searchParams.get("account_id"));
+        if (!result.ok) return fail(result.error);
+        send(response, 200, { entries: result.value });
         return;
       }
       send(response, 404, { code: "not_found" });

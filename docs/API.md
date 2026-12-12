@@ -8,7 +8,8 @@
 - الجسمُ JSON بحدٍّ أقصى **8 KB**؛ الأكبرُ أو المعيبُ `400 {code:"invalid_request"}`.
 - كلُّ جوابٍ `content-type: application/json; charset=utf-8` و`cache-control: no-store`.
 - **No Block Oracle:** كلُّ ما لا يحقُّ للسائلِ رؤيتُه يعودُ `200 {"found":false}` حرفياً — رمزٌ مجهول، معيب، محجوب، ممحوّ، حسابُ خدمة، أو شخصٌ حظرَ السائل. لا `404` يفرّقُ بينها.
-- **المصادقة (TR-6):** منفذٌ يُحقَنُ (`src/http/auth.ts`). في وضعِ Core (`CORE_BASE_URL`) يُرسَلُ `Authorization: Bearer <token>` وتُتحقَّقُ الجلسةُ لدى Core بـ`GET /v1/sessions/current`، والهويّةُ تأتي من جوابِ Core وحدَه (رأسُ `x-identity-id` لا أثرَ له). بلا رمزٍ صالحٍ أو بجلسةٍ منتهيةٍ/مُلغاةٍ أو بيانِ اعتمادِ خدمةٍ: `401 {code:"unauthenticated"}`؛ وعندَ تعذّرِ سؤالِ Core (انقطاع، مهلة، `5xx`، جوابٌ يخالفُ العقد): `503 {code:"auth_unavailable"}` ولا يمرُّ الطلب (Fail-Closed). `GET /health` وحدَه بلا مصادقة. الوضعُ التطويريُّ (رأسُ `x-identity-id` بـ`TRUST_DEV_AUTH=1`) محليٌّ وحدَه ومحظورٌ عندَ `NODE_ENV=production` — `docs/SECURITY.md` S-1.
+- **المصادقة (TR-8 تكميل، 2026-12-12):** الوضعُ المعتمَدُ `TRUST_AUTH_MODE=native`: رمزُ الحاملِ الذي يُصدِرُه `POST /v1/auth/login|register` هو المصادِقُ لكلِّ مساراتِ `/v1/network/*` و`/v1/me/*`، والمشاهدُ هو `account_id` (وهو مفتاحُ الشخصِ في Trust). بلا رمزٍ أو برمزٍ منتهٍ/مُبطَلٍ أو لحسابٍ موقوف: `401 {code:"unauthenticated"}`؛ وتعذّرُ مخزنِ الحسابات: `503 {code:"auth_unavailable"}`. يُرفَضُ الإقلاعُ إن اجتمعَ `native` مع `TRUST_DEV_AUTH=1`، ورأسُ `x-identity-id` لا أثرَ له. وضعُ Core أدناه صارَ إرثاً يُختارُ صراحةً بـ`TRUST_AUTH_MODE=core` أو بـ`CORE_BASE_URL` وحدَه كما كان.
+- **المصادقة (TR-6، إرث):** منفذٌ يُحقَنُ (`src/http/auth.ts`). في وضعِ Core (`CORE_BASE_URL`) يُرسَلُ `Authorization: Bearer <token>` وتُتحقَّقُ الجلسةُ لدى Core بـ`GET /v1/sessions/current`، والهويّةُ تأتي من جوابِ Core وحدَه (رأسُ `x-identity-id` لا أثرَ له). بلا رمزٍ صالحٍ أو بجلسةٍ منتهيةٍ/مُلغاةٍ أو بيانِ اعتمادِ خدمةٍ: `401 {code:"unauthenticated"}`؛ وعندَ تعذّرِ سؤالِ Core (انقطاع، مهلة، `5xx`، جوابٌ يخالفُ العقد): `503 {code:"auth_unavailable"}` ولا يمرُّ الطلب (Fail-Closed). `GET /health` وحدَه بلا مصادقة. الوضعُ التطويريُّ (رأسُ `x-identity-id` بـ`TRUST_DEV_AUTH=1`) محليٌّ وحدَه ومحظورٌ عندَ `NODE_ENV=production` — `docs/SECURITY.md` S-1.
 - الصفحةُ تُخدَمُ برؤوسٍ صارمة: `content-security-policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`، و`nosniff`، و`referrer-policy: no-referrer`، و`no-store`. ولا كتلةَ سكربتٍ مضمَّنةً فيها (مختبَرٌ في `tests/web-page.test.ts`).
 - لا لغةَ تؤثّرُ في الجواب منذ TR-2: البطاقةُ لا تحملُ نصّاً مترجَماً (أُزيلَ اسمُ المدينة)، والنصوصُ تُترجَمُ في الواجهة بمفاتيحِها (`disclaimer_key`).
 
@@ -21,12 +22,18 @@
 | `GET /app.js` · `GET /app.css` | ملفّا الصفحةِ وحدَهما. أسماءٌ ثلاثةٌ ثابتة: لا يُشتَقُّ مسارٌ من الطلبِ فلا هروبَ من المجلّد | — | `200` بنوعِه · `404` |
 | `POST /v1/dev/enrollments` | **تطويريٌّ فقط** (TR-2): تسجيلُ شخصٍ يحاكي إسقاطَ هويّةِ Core. بلا مصادقة. لا يوجدُ إلّا حينَ `TRUST_DEV_AUTH=1`، وإلّا فهو مسارٌ مجهول (`401` بلا رأس، `404` به) | `{display_name}` (1–80) و`identity_verified?` (منطقيّ، الافتراضيّ `false`) ولا مفتاحَ آخر | `201 {identity_id, wasla_code}` · `400 invalid_request` · `503` |
 | `POST /v1/events/core` | **مستلمُ أحداثِ Core** (TR-7): `core.identity.verified` v1 كما يسلّمُه `DeliveryWorker` في Core. **لا مصادقةَ بحامل**: الأصلُ يثبتُ بـ`x-wasla-signature` (HMAC-SHA256 على البايتاتِ الخامِ بسرِّ الاشتراك، مقارنةٌ ثابتةُ الزمن) ويُطابَقُ `x-wasla-event-id` بـ`event_id` في الجسم. حدُّ الجسمِ 64 KiB. لا يُركَّبُ إلّا حينَ `CORE_EVENT_SIGNING_SECRET` (≥ 32)، وإلّا فهو مسارٌ مجهول. Core يشترطُ `https`، فيُنشَرُ خلفَ إنهاءِ TLS. جدولُ الأجوبةِ وسببُ كلٍّ منها في `docs/EVENTS.md` §١.١ | ظرفُ الحدثِ كما يرسلُه Core | `200 {outcome:"applied"\|"duplicate"\|"stale"}` · `401 invalid_signature` · `409 event_id_conflict` · `413` · `422 invalid_event\|unsupported_event` · `503 store_unavailable` |
-| `POST /v1/auth/register` | **تسجيلُ حسابٍ أصيلٍ** (TR-8): بريدٌ وكلمةُ مرورٍ، بلا صلةٍ بـCore. التجزئةُ `scrypt` والجلسةُ تُصدَرُ فوراً — التفصيلُ في §٥ | `{email, password}` ولا مفتاحَ آخر | `201` منحُ جلسة · `400 INVALID_REQUEST\|INVALID_EMAIL\|WEAK_PASSWORD` · `409 EMAIL_TAKEN` · `503 ACCOUNT_STORE_UNAVAILABLE` |
+| `POST /v1/auth/register` | **تسجيلُ حسابٍ أصيلٍ** (TR-8): بريدٌ وكلمةُ مرورٍ، بلا صلةٍ بـCore. التجزئةُ `scrypt` والجلسةُ تُصدَرُ فوراً — التفصيلُ في §٥ | `{email, password, display_name?}` ولا مفتاحَ آخر (`display_name` 1–80 بلا محارفِ تحكّم) | `201` منحُ جلسة + `person:{wasla_code}` · `400 INVALID_REQUEST\|INVALID_EMAIL\|WEAK_PASSWORD` · `409 EMAIL_TAKEN` · `429 RATE_LIMITED` (حدُّ العميل) · `503 ACCOUNT_STORE_UNAVAILABLE` |
 | `POST /v1/auth/login` | **دخولٌ** بكلمةِ المرور؛ يُحدُّ التخمينُ بعدَ خمسِ محاولاتٍ فاشلةٍ في 15 دقيقة | `{email, password}` | `200` منحُ جلسة · `400` · `401 INVALID_CREDENTIALS` · `403 ACCOUNT_SUSPENDED` · `429 RATE_LIMITED` · `503` |
 | `GET /v1/auth/session` | **جلسةُ الحسابِ الحالية** من رمزِ الحاملِ المعتم | — | `200 {session_id, expires_at, account}` · `401 UNAUTHENTICATED` · `503` |
 | `POST /v1/auth/logout` | **إبطالُ الجلسةِ الحالية**؛ لا جسمَ في النجاح | — | `204` بلا جسم · `401` · `503` |
 | `POST /v1/auth/recover/request` | **طلبُ استعادةِ وصول**: يُسلَّمُ الرمزُ عبرَ منفذٍ محقونٍ ولا يُعادُ في الجوابِ أبداً؛ لا يكشفُ وجودَ الحساب | `{email}` | `202 {status:"accepted"}` دائماً للحسابِ الموجودِ والمجهول · `400 INVALID_EMAIL\|INVALID_REQUEST` · `503` |
 | `POST /v1/auth/recover/confirm` | **إتمامُ الاستعادة**: يستهلكُ الرمزَ مرّةً واحدة، ويغيّرُ كلمةَ المرور، ويُبطلُ كلَّ الجلسات | `{token, new_password}` | `200 {ok:true}` · `400 WEAK_PASSWORD\|RECOVERY_TOKEN_INVALID\|INVALID_REQUEST` · `503` |
+| `POST /v1/auth/password` | **تغييرُ كلمةِ المرور** بجلسةٍ صالحةٍ وكلمةِ المرورِ الحاليّة؛ يُبطلُ كلَّ الجلساتِ الأخرى ويُبقي الحاليّة. الفشلُ يُحتسَبُ في حدِّ دخولِ البريدِ نفسِه | `{current_password, new_password}` | `200 {ok:true}` · `400 CURRENT_PASSWORD_INVALID\|WEAK_PASSWORD\|INVALID_REQUEST` · `401` · `429 RATE_LIMITED` · `503` |
+| `GET /v1/auth/sessions` | **جلساتي النشطة** بلا رموزٍ ولا تجزئات | — | `200 {sessions:[{session_id, created_at, expires_at, current}]}` · `401` · `503` |
+| `POST /v1/auth/sessions/:session_id/revoke` | **إبطالُ جلسةٍ من جلساتي**؛ جلسةُ حسابٍ آخرَ أو المُبطَلةُ أو المعرّفُ المعيبُ سواءٌ | — | `204` · `401` · `404 NOT_FOUND` · `503` |
+| `POST /v1/auth/sessions/revoke-others` | **إبطالُ كلِّ جلساتي إلّا الحاليّة** | — | `200 {revoked}` · `401` · `503` |
+| `GET /v1/auth/accounts` | **قائمةُ الحسابات** للمديرِ وحدَه، مرتّبةً بالبريد، بصفحاتٍ بمؤشّر | `?limit=1..200` (افتراضياً 50) `&after=<email>` | `200 {accounts:[حسابٌ عامّ], next_after}` · `400` · `401` · `403 FORBIDDEN` · `503` |
+| `GET /v1/auth/audit` | **سجلُّ تدقيقِ الأمن** للمديرِ وحدَه، كلُّه أو لحسابٍ واحد | `?account_id=<uuid>` | `200 {entries:[{id, account_id, actor_account_id, event, detail, created_at}]}` · `400` · `401` · `403` · `503` |
 | `PATCH /v1/auth/accounts/:account_id` | **إدارةُ حساب** (دورٌ أو حالة) للمديرِ وحدَه؛ لا يغيّرُ المديرُ نفسَه | `{status?}` أو `{role?}` | `200` حسابٌ عامّ · `400` · `401` · `403 FORBIDDEN` · `404 NOT_FOUND` · `503` |
 | `POST /v1/network/people` | بطاقةُ ثقةِ شخص («من هذا؟»، U-2) — الشكلُ في §٤ | `{wasla_code}` أو `{qr_token}` | `200` بطاقة · `200 {found:false}` · `503 WASLA_QR_UNAVAILABLE` (لا سرَّ توقيع) · `503 NETWORK_STORE_NOT_AVAILABLE` |
 | `GET /v1/network/overview` | نظرتي: علاقاتي ودوائري ودعواتي الواردة وتزكياتي المعطاةُ والمستلَمة وحدودي | — | `200` · `503` |
@@ -116,6 +123,16 @@
 - **حدُّ المحاولات:** خمسُ محاولاتِ دخولٍ فاشلةٍ للبريدِ نفسِه في 15 دقيقةً ⇒ `429 RATE_LIMITED`
   (والسادسةُ تُسجَّلُ `blocked`)؛ والمحاولةُ على بريدٍ مجهولٍ تُكلِّفُ التحقّقَ نفسَه (`scrypt` على تجزئةٍ وهميّة)
   فلا يُقاسُ وجودُ الحسابِ بالزمن. الاستعادةُ خمسةُ طلباتٍ في الساعة، وما بعدَها يعودُ `202` بلا إرسال.
+- **الشخصُ يولدُ مع الحساب (2026-12-12):** التسجيلُ يُنشئُ في المعاملةِ نفسِها صفَّ `trust_person` مفتاحُه
+  `account_id` ويعيدُ `person.wasla_code`؛ `display_name` اختياريٌّ ويصيرُ الاسمَ المعروضَ في البطاقة، وغيابُه يُبقيه
+  `null`. فيعملُ الحسابُ في الشبكةِ والبطاقةِ مباشرةً في `TRUST_AUTH_MODE=native` بلا Core.
+- **حدُّ العميل (طبقةٌ ثانية):** خمسونَ دخولاً فاشلاً من عنوانِ العميلِ نفسِه في 15 دقيقةً على أيِّ بُرُد ⇒ `429`
+  (يصدُّ رشَّ كلمةٍ واحدةٍ على آلافِ الحسابات)، وعشرونَ تسجيلاً من العميلِ نفسِه في الساعة ⇒ `429`. العنوانُ هو
+  عنوانُ المقبس، ولا يُقرأُ `X-Forwarded-For` (آخرُ قفزةٍ فقط) إلّا بـ`TRUST_TRUSTED_PROXY=1` خلفَ وكيلٍ موثوق. ولا
+  يُحفَظُ العنوانُ نفسُه: مفتاحُه `sha256`. القيمُ غيرُ إنتاجيّةٍ قابلةٌ للضبط (`ACCOUNT_LIMITS`).
+- **أوّلُ مدير:** لا مسارَ HTTP يرقّي إلى `admin` بلا مدير. أداةُ العمليّات `npm run ops:bootstrap-admin -- --email …`
+  (`src/ops/bootstrap-admin.ts`) على القاعدةِ مباشرةً ترقّي حساباً نشطاً قائماً فقط حينَ لا مديرَ نشطاً، تحتَ قفل،
+  وتُسجّلُ `account.bootstrap_admin`؛ وما بعدَها عبرَ `PATCH` من مدير.
 - **`401` و`403` هنا لا تخضعانِ لقاعدةِ No Block Oracle:** هذه مصادقةُ حسابٍ يملكُه السائلُ نفسُه، لا بحثٌ
   في شبكةِ أشخاصٍ آخرين؛ ولا تكشفُ `INVALID_CREDENTIALS` أيَّ فرقٍ بين بريدٍ مجهولٍ وكلمةِ مرورٍ خاطئة.
 

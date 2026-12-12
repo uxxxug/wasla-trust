@@ -43,6 +43,15 @@ export const ACCOUNT_LIMITS = Object.freeze({
   sessionTtlMs: 12 * 60 * 60 * 1000,
   recoveryTtlMs: 30 * 60 * 1000,
   emailMaxLength: 254,
+  /**
+   * حدودُ العميل (عنوانُ الشبكة) — طبقةٌ ثانيةٌ فوقَ حدِّ البريد: مهاجمٌ يجرّبُ كلمةً واحدةً على
+   * آلافِ البُرُد لا يصطدمُ بحدِّ البريدِ أبداً، فيصطدمُ بهذا. قيمٌ غيرُ إنتاجيّةٍ قابلةٌ للضبط.
+   */
+  maxFailedLoginsPerClient: 50,
+  maxRegistrationsPerClient: 20,
+  registrationWindowMs: 60 * 60 * 1000,
+  /** سقفُ صفحةِ قائمةِ الحساباتِ للمدير. */
+  maxListLimit: 200,
 });
 
 export type AccountErrorCode =
@@ -57,6 +66,7 @@ export type AccountErrorCode =
   | "FORBIDDEN"
   | "NOT_FOUND"
   | "RECOVERY_TOKEN_INVALID"
+  | "CURRENT_PASSWORD_INVALID"
   | "ACCOUNT_STORE_UNAVAILABLE";
 
 export interface AccountRecord {
@@ -86,7 +96,7 @@ export interface RecoveryRecord {
   readonly expires_at: string;
 }
 
-export type AttemptScope = "login" | "recovery";
+export type AttemptScope = "login" | "recovery" | "login_client" | "register_client";
 export type AttemptResult = "failed" | "succeeded" | "blocked";
 
 export interface AuditEntryInput {
@@ -123,11 +133,53 @@ export interface AccountStoreFailure {
 const STORE_FAILED: AccountStoreFailure = { code: "ACCOUNT_STORE_FAILED" };
 
 export interface AccountStore {
+  /**
+   * يُنشئُ الحسابَ **وشخصَه في الشبكة** (`trust_person`، `identity_id` = `account_id`) في معاملةٍ واحدة،
+   * فلا حسابَ بلا بطاقةٍ ولا بطاقةَ بلا حساب. يعيدُ `wasla_code` المولَّدَ أو `email_taken`.
+   */
   readonly register: (input: {
     readonly account: AccountRecord;
+    readonly displayName: string | null;
     readonly at: Date;
     readonly audit: AuditEntryInput;
-  }) => Promise<Result<"ok" | "email_taken", AccountStoreFailure>>;
+  }) => Promise<Result<{ readonly wasla_code: string } | "email_taken", AccountStoreFailure>>;
+  /** الجلساتُ الحيّةُ (غيرُ مُبطَلةٍ وغيرُ منتهية) لحساب، الأحدثُ أوّلاً. */
+  readonly sessionsOf: (accountId: string, at: Date) => Promise<Result<readonly SessionRecord[], AccountStoreFailure>>;
+  /** يُبطلُ جلسةً واحدةً يملكُها الحسابُ؛ `false` إن لم تكن له أو لم تكن حيّة. */
+  readonly revokeSessionById: (input: {
+    readonly accountId: string;
+    readonly sessionId: string;
+    readonly at: Date;
+    readonly audit: AuditEntryInput;
+  }) => Promise<Result<boolean, AccountStoreFailure>>;
+  /** يُبطلُ كلَّ جلساتِ الحسابِ الحيّةِ عدا `exceptSessionId`؛ يعيدُ عددَ ما أُبطِل. */
+  readonly revokeSessions: (input: {
+    readonly accountId: string;
+    readonly exceptSessionId: string | null;
+    readonly at: Date;
+    readonly audit: AuditEntryInput;
+  }) => Promise<Result<number, AccountStoreFailure>>;
+  /** يغيّرُ كلمةَ المرورِ ويُبطلُ كلَّ الجلساتِ عدا الحاليّةِ في معاملةٍ واحدة. */
+  readonly changePassword: (input: {
+    readonly accountId: string;
+    readonly passwordHash: string;
+    readonly keepSessionId: string;
+    readonly at: Date;
+    readonly audit: AuditEntryInput;
+  }) => Promise<Result<boolean, AccountStoreFailure>>;
+  /** صفحةُ حساباتٍ مرتّبةٌ بالبريد (`collate "C"`) بعدَ `afterEmail`. */
+  readonly listAccounts: (input: {
+    readonly limit: number;
+    readonly afterEmail: string | null;
+  }) => Promise<Result<readonly AccountRecord[], AccountStoreFailure>>;
+  /**
+   * أوّلُ مدير: يرقّي الحسابَ إلى `admin` **فقط** حينَ لا مديرَ نشطاً، تحتَ قفلٍ يمنعُ مديرَين متسابقَين.
+   * مسارُ عمليّاتٍ (سطرُ أوامرٍ على القاعدة)، لا مسارَ HTTP.
+   */
+  readonly bootstrapAdmin: (input: {
+    readonly email: string;
+    readonly at: Date;
+  }) => Promise<Result<"promoted" | "admin_exists" | "not_found" | "not_active", AccountStoreFailure>>;
   readonly accountByEmail: (email: string) => Promise<Result<AccountRecord | null, AccountStoreFailure>>;
   readonly accountById: (accountId: string) => Promise<Result<AccountRecord | null, AccountStoreFailure>>;
   readonly sessionByTokenHash: (
@@ -195,6 +247,24 @@ export interface SessionGrant {
   readonly account: PublicAccount;
 }
 
+/** جوابُ التسجيل: جلسةٌ + المعرّفُ العامُّ للشخصِ الذي أُنشئَ معه (إضافةٌ لا تكسرُ الشكلَ السابق). */
+export interface RegistrationGrant extends SessionGrant {
+  readonly person: { readonly wasla_code: string };
+}
+
+/** جلسةٌ كما يراها صاحبُها: بلا رمزٍ ولا تجزئة. */
+export interface PublicSession {
+  readonly session_id: string;
+  readonly created_at: string;
+  readonly expires_at: string;
+  readonly current: boolean;
+}
+
+/** سياقُ الطلبِ الذي يحتاجُه حدُّ العميل؛ `client` عنوانُ الشبكةِ أو `null` حينَ لا يُعرَف. */
+export interface RequestContext {
+  readonly client: string | null;
+}
+
 export interface SessionView {
   readonly session_id: string;
   readonly expires_at: string;
@@ -218,8 +288,8 @@ export interface AccountServiceOptions {
 }
 
 export interface AccountService {
-  readonly register: (body: unknown) => Promise<Result<SessionGrant, AccountErrorCode>>;
-  readonly login: (body: unknown) => Promise<Result<SessionGrant, AccountErrorCode>>;
+  readonly register: (body: unknown, context?: RequestContext) => Promise<Result<RegistrationGrant, AccountErrorCode>>;
+  readonly login: (body: unknown, context?: RequestContext) => Promise<Result<SessionGrant, AccountErrorCode>>;
   readonly session: (token: string | null) => Promise<Result<SessionView, AccountErrorCode>>;
   readonly logout: (token: string | null) => Promise<Result<void, AccountErrorCode>>;
   readonly requestRecovery: (body: unknown) => Promise<Result<void, AccountErrorCode>>;
@@ -229,6 +299,27 @@ export interface AccountService {
     accountId: string,
     body: unknown,
   ) => Promise<Result<PublicAccount, AccountErrorCode>>;
+  /** يغيّرُ كلمةَ المرورِ بكلمةِ المرورِ الحاليّة، ويُبطلُ كلَّ جلسةٍ أخرى. */
+  readonly changePassword: (token: string | null, body: unknown) => Promise<Result<void, AccountErrorCode>>;
+  readonly sessions: (token: string | null) => Promise<Result<readonly PublicSession[], AccountErrorCode>>;
+  readonly revokeSession: (token: string | null, sessionId: string) => Promise<Result<void, AccountErrorCode>>;
+  /** «الخروجُ من كلِّ مكانٍ آخر»: يُبطلُ كلَّ جلسةٍ عدا الحاليّة ويعيدُ عددَها. */
+  readonly revokeOtherSessions: (token: string | null) => Promise<Result<{ readonly revoked: number }, AccountErrorCode>>;
+  /** للمديرِ وحدَه: صفحةُ حسابات. */
+  readonly listAccounts: (
+    token: string | null,
+    query: { readonly limit?: string | null; readonly after?: string | null },
+  ) => Promise<Result<{ readonly accounts: readonly PublicAccount[]; readonly next_after: string | null }, AccountErrorCode>>;
+  /** للمديرِ وحدَه: سجلُّ التدقيقِ الأمنيّ (اختيارياً لحسابٍ واحد). لا كلمةَ مرورٍ ولا رمزَ فيه. */
+  readonly auditLog: (
+    token: string | null,
+    accountId: string | null,
+  ) => Promise<Result<readonly AuditRecord[], AccountErrorCode>>;
+  /**
+   * مَن صاحبُ هذا الرمز؟ للمصادقِ الأصيلِ على مساراتِ الشبكةِ والبطاقة: `account_id` أو
+   * `UNAUTHENTICATED`، و`ACCOUNT_STORE_UNAVAILABLE` حينَ تعذّرَ الحكم (فيُردُّ 503 لا تمرير).
+   */
+  readonly principal: (token: string | null) => Promise<Result<AccountRecord, AccountErrorCode>>;
 }
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -277,6 +368,25 @@ export function publicAccount(account: AccountRecord): PublicAccount {
     created_at: account.created_at,
     updated_at: account.updated_at,
   };
+}
+
+/** اسمُ العرضِ الاختياريّ: `null` حينَ يغيب، و`undefined` حينَ يكونُ معيباً (فيُرفَضُ الطلب). */
+export const DISPLAY_NAME_MAX = 80;
+function displayNameOf(value: unknown): string | null | undefined {
+  if (value === undefined || value === null) return null;
+  if (typeof value !== "string") return undefined;
+  const trimmed = value.trim();
+  if (trimmed.length === 0 || Array.from(trimmed).length > DISPLAY_NAME_MAX) return undefined;
+  // لا محارفَ تحكّمٍ في اسمٍ يُعرَضُ لآخرين.
+  if (/[\u0000-\u001f\u007f]/.test(trimmed)) return undefined;
+  return trimmed;
+}
+
+/** مفتاحُ حدِّ العميل: تجزئةُ العنوانِ لا العنوانُ نفسُه (لا يُخزَّنُ عنوانُ IP صريحاً). */
+function clientKeyOf(context: RequestContext | undefined): string | null {
+  const client = context?.client ?? null;
+  if (client === null || client.length === 0 || client.length > 100) return null;
+  return hashToken(`client:${client}`);
 }
 
 function isToken(value: unknown): value is string {
@@ -332,14 +442,33 @@ export function createAccountService(options: AccountServiceOptions): AccountSer
   }
 
   return {
-    register: async (body) => {
+    register: async (body, context) => {
       const input = record(body);
-      if (input === null || !exactKeys(input, ["email", "password"])) return err("INVALID_REQUEST");
+      if (input === null || !exactKeys(input, ["email", "password", "display_name"])) return err("INVALID_REQUEST");
       const email = canonicalEmail(input.email);
       if (email === null) return err("INVALID_EMAIL");
       const problem = passwordProblem(input.password);
       if (problem !== null) return err("WEAK_PASSWORD");
+      const displayName = displayNameOf(input.display_name);
+      if (displayName === undefined) return err("INVALID_REQUEST");
       const at = now();
+      const clientKey = clientKeyOf(context);
+      if (clientKey !== null) {
+        const since = new Date(at.getTime() - ACCOUNT_LIMITS.registrationWindowMs);
+        const recent = await store.attemptCount({ scope: "register_client", keyHash: clientKey, since });
+        if (!recent.ok) return err("ACCOUNT_STORE_UNAVAILABLE");
+        if (recent.value >= ACCOUNT_LIMITS.maxRegistrationsPerClient) {
+          await store.recordAttempt({
+            scope: "register_client",
+            keyHash: clientKey,
+            accountId: null,
+            result: "blocked",
+            at,
+            audit: audit("account.registration_blocked", null, null, "rate_limited"),
+          });
+          return err("RATE_LIMITED");
+        }
+      }
       const passwordHash = await hashPassword(input.password as string);
       const account: AccountRecord = {
         account_id: newId(),
@@ -352,15 +481,30 @@ export function createAccountService(options: AccountServiceOptions): AccountSer
       };
       const created = await store.register({
         account,
+        displayName,
         at,
         audit: audit("account.registered", account.account_id, null, null),
       });
       if (!created.ok) return err("ACCOUNT_STORE_UNAVAILABLE");
+      if (clientKey !== null) {
+        const counted = await store.recordAttempt({
+          scope: "register_client",
+          keyHash: clientKey,
+          accountId: created.value === "email_taken" ? null : account.account_id,
+          result: created.value === "email_taken" ? "failed" : "succeeded",
+          at,
+          audit: audit("account.registration_attempt", null, null, created.value === "email_taken" ? "email_taken" : null),
+        });
+        if (!counted.ok) return err("ACCOUNT_STORE_UNAVAILABLE");
+      }
       if (created.value === "email_taken") return err("EMAIL_TAKEN");
-      return issue(account, at, "session.issued");
+      const person = { wasla_code: created.value.wasla_code };
+      const issued = await issue(account, at, "session.issued");
+      if (!issued.ok) return issued;
+      return ok({ ...issued.value, person });
     },
 
-    login: async (body) => {
+    login: async (body, context) => {
       const input = record(body);
       if (input === null || !exactKeys(input, ["email", "password"])) return err("INVALID_REQUEST");
       const email = canonicalEmail(input.email);
@@ -371,6 +515,22 @@ export function createAccountService(options: AccountServiceOptions): AccountSer
       const at = now();
       const keyHash = hashToken(email);
       const since = new Date(at.getTime() - ACCOUNT_LIMITS.loginWindowMs);
+      const clientKey = clientKeyOf(context);
+      if (clientKey !== null) {
+        const fromClient = await store.attemptCount({ scope: "login_client", keyHash: clientKey, since, result: "failed" });
+        if (!fromClient.ok) return err("ACCOUNT_STORE_UNAVAILABLE");
+        if (fromClient.value >= ACCOUNT_LIMITS.maxFailedLoginsPerClient) {
+          await store.recordAttempt({
+            scope: "login_client",
+            keyHash: clientKey,
+            accountId: null,
+            result: "blocked",
+            at,
+            audit: audit("login.blocked", null, null, "client_rate_limited"),
+          });
+          return err("RATE_LIMITED");
+        }
+      }
       const attempts = await store.attemptCount({ scope: "login", keyHash, since, result: "failed" });
       if (!attempts.ok) return err("ACCOUNT_STORE_UNAVAILABLE");
       if (attempts.value >= ACCOUNT_LIMITS.maxFailedLogins) {
@@ -393,6 +553,16 @@ export function createAccountService(options: AccountServiceOptions): AccountSer
         account === null ? DUMMY_HASH : account.password_hash,
       );
       if (account === null || !matches) {
+        if (clientKey !== null) {
+          await store.recordAttempt({
+            scope: "login_client",
+            keyHash: clientKey,
+            accountId: null,
+            result: "failed",
+            at,
+            audit: audit("login.client_failed", null, null, null),
+          });
+        }
         await store.recordAttempt({
           scope: "login",
           keyHash,
@@ -558,6 +728,131 @@ export function createAccountService(options: AccountServiceOptions): AccountSer
       if (!updated.ok) return err("ACCOUNT_STORE_UNAVAILABLE");
       if (updated.value === null) return err("NOT_FOUND");
       return ok(publicAccount(updated.value));
+    },
+
+    changePassword: async (token, body) => {
+      const at = now();
+      const actor = await resolve(token, at);
+      if (!actor.ok) return actor;
+      const input = record(body);
+      if (input === null || !exactKeys(input, ["current_password", "new_password"])) return err("INVALID_REQUEST");
+      if (typeof input.current_password !== "string" || input.current_password.length === 0 || input.current_password.length > 1024) {
+        return err("INVALID_REQUEST");
+      }
+      if (passwordProblem(input.new_password) !== null) return err("WEAK_PASSWORD");
+      const account = actor.value.account;
+      // كلمةُ المرورِ الحاليّةُ تُخمَّنُ هنا أيضاً: الفشلُ يُحتسَبُ في حدِّ البريدِ نفسِه الذي يحكمُ الدخول.
+      const keyHash = hashToken(account.email);
+      const since = new Date(at.getTime() - ACCOUNT_LIMITS.loginWindowMs);
+      const attempts = await store.attemptCount({ scope: "login", keyHash, since, result: "failed" });
+      if (!attempts.ok) return err("ACCOUNT_STORE_UNAVAILABLE");
+      if (attempts.value >= ACCOUNT_LIMITS.maxFailedLogins) return err("RATE_LIMITED");
+      if (!(await verifyPassword(input.current_password, account.password_hash))) {
+        await store.recordAttempt({
+          scope: "login",
+          keyHash,
+          accountId: account.account_id,
+          result: "failed",
+          at,
+          audit: audit("account.password_change_failed", account.account_id, account.account_id, "invalid_current_password"),
+        });
+        return err("CURRENT_PASSWORD_INVALID");
+      }
+      const passwordHash = await hashPassword(input.new_password as string);
+      const changed = await store.changePassword({
+        accountId: account.account_id,
+        passwordHash,
+        keepSessionId: actor.value.session.session_id,
+        at,
+        audit: audit("account.password_changed", account.account_id, account.account_id, null),
+      });
+      if (!changed.ok) return err("ACCOUNT_STORE_UNAVAILABLE");
+      if (!changed.value) return err("UNAUTHENTICATED");
+      return ok(undefined);
+    },
+
+    sessions: async (token) => {
+      const at = now();
+      const actor = await resolve(token, at);
+      if (!actor.ok) return actor;
+      const listed = await store.sessionsOf(actor.value.account.account_id, at);
+      if (!listed.ok) return err("ACCOUNT_STORE_UNAVAILABLE");
+      return ok(
+        listed.value.map((s) => ({
+          session_id: s.session_id,
+          created_at: s.created_at,
+          expires_at: s.expires_at,
+          current: s.session_id === actor.value.session.session_id,
+        })),
+      );
+    },
+
+    revokeSession: async (token, sessionId) => {
+      const at = now();
+      const actor = await resolve(token, at);
+      if (!actor.ok) return actor;
+      if (!UUID.test(sessionId)) return err("NOT_FOUND");
+      const revoked = await store.revokeSessionById({
+        accountId: actor.value.account.account_id,
+        sessionId: sessionId.toLowerCase(),
+        at,
+        audit: audit("session.revoked", actor.value.account.account_id, actor.value.account.account_id, "by_owner"),
+      });
+      if (!revoked.ok) return err("ACCOUNT_STORE_UNAVAILABLE");
+      if (!revoked.value) return err("NOT_FOUND");
+      return ok(undefined);
+    },
+
+    revokeOtherSessions: async (token) => {
+      const at = now();
+      const actor = await resolve(token, at);
+      if (!actor.ok) return actor;
+      const revoked = await store.revokeSessions({
+        accountId: actor.value.account.account_id,
+        exceptSessionId: actor.value.session.session_id,
+        at,
+        audit: audit("session.revoked_others", actor.value.account.account_id, actor.value.account.account_id, null),
+      });
+      if (!revoked.ok) return err("ACCOUNT_STORE_UNAVAILABLE");
+      return ok({ revoked: revoked.value });
+    },
+
+    listAccounts: async (token, query) => {
+      const at = now();
+      const actor = await resolve(token, at);
+      if (!actor.ok) return actor;
+      if (actor.value.account.role !== "admin") return err("FORBIDDEN");
+      const limitText = query.limit ?? null;
+      let limit = 50;
+      if (limitText !== null) {
+        if (!/^[0-9]{1,4}$/.test(limitText)) return err("INVALID_REQUEST");
+        limit = Number(limitText);
+        if (limit < 1 || limit > ACCOUNT_LIMITS.maxListLimit) return err("INVALID_REQUEST");
+      }
+      const after = query.after ?? null;
+      if (after !== null && canonicalEmail(after) === null) return err("INVALID_REQUEST");
+      const listed = await store.listAccounts({ limit: limit + 1, afterEmail: after });
+      if (!listed.ok) return err("ACCOUNT_STORE_UNAVAILABLE");
+      const page = listed.value.slice(0, limit);
+      const nextAfter = listed.value.length > limit ? page[page.length - 1]!.email : null;
+      return ok({ accounts: page.map(publicAccount), next_after: nextAfter });
+    },
+
+    auditLog: async (token, accountId) => {
+      const at = now();
+      const actor = await resolve(token, at);
+      if (!actor.ok) return actor;
+      if (actor.value.account.role !== "admin") return err("FORBIDDEN");
+      if (accountId !== null && !UUID.test(accountId)) return err("INVALID_REQUEST");
+      const entries = await store.auditEntries(accountId === null ? undefined : accountId.toLowerCase());
+      if (!entries.ok) return err("ACCOUNT_STORE_UNAVAILABLE");
+      return ok(entries.value);
+    },
+
+    principal: async (token) => {
+      const resolved = await resolve(token, now());
+      if (!resolved.ok) return resolved;
+      return ok(resolved.value.account);
     },
   };
 }

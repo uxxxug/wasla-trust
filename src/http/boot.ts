@@ -10,7 +10,7 @@
 
 import type { Server } from "node:http";
 import { createTrustServer } from "./app.js";
-import { authFromEnv, DevAuthRefused } from "./auth.js";
+import { authFromEnv, DevAuthRefused, nativeSessionAuthenticator } from "./auth.js";
 import pg from "pg";
 import { createMemoryTrustStore } from "../trust/store/memory.js";
 import { createPgTrustStore } from "../trust/store/pg.js";
@@ -51,12 +51,19 @@ export function bootFromEnv(
     if (error instanceof CoreEventSecretRefused) throw new DevAuthRefused(error.message);
     throw error;
   }
+  // TR-8: الحساباتُ الأصيلةُ تعملُ على المخزنِ نفسِه ولا تحتاجُ Core؛ تسليمُ رمزِ الاستعادةِ منفذٌ
+  // يُحقَنُ بمزوّدِ بريدٍ حقيقيٍّ حينَ يُعتمَد (EXT-OTP) — لا يُعادُ الرمزُ في أيِّ جواب.
+  const accounts = createAccountService({ store });
+  const authenticate = auth.mode === "native" ? nativeSessionAuthenticator(accounts) : auth.authenticate;
+  if (authenticate === null) throw new DevAuthRefused("authentication mode resolved without an authenticator.");
+  if (env.TRUST_TRUSTED_PROXY !== undefined && env.TRUST_TRUSTED_PROXY !== "" && env.TRUST_TRUSTED_PROXY !== "1") {
+    throw new DevAuthRefused("TRUST_TRUSTED_PROXY must be exactly 1 when set.");
+  }
   const server = createTrustServer({
     deps: { store, signer: secret ? () => createHmacQrSigner(secret) : () => null },
-    authenticate: auth.authenticate,
-    // TR-8: الحساباتُ الأصيلةُ تعملُ على المخزنِ نفسِه ولا تحتاجُ Core؛ تسليمُ رمزِ الاستعادةِ منفذٌ
-    // يُحقَنُ لاحقاً بمزوّدِ بريدٍ (خارجَ نطاقِ هذه الدفعة، كـEXT-OTP في W5).
-    accounts: createAccountService({ store }),
+    authenticate,
+    accounts,
+    trustProxy: env.TRUST_TRUSTED_PROXY === "1",
     ...(coreEvents ? { coreEvents } : {}),
     // التسجيلُ والصفحةُ التطويريّانِ لا يوجدانِ إلّا في وضعِ التطوير؛ في وضعِ Core يعودانِ مساراً مجهولاً.
     ...(dev ? { devEnrollment: store, web: { dir: env.TRUST_WEB_DIR ?? "web" } } : {}),
@@ -66,7 +73,9 @@ export function bootFromEnv(
   const qrText = (secret ? ", qr signing" : ", qr off") + (coreEvents ? ", core events on" : ", core events off");
   return {
     server,
-    banner: dev
+    banner: auth.mode === "native"
+      ? `wasla-trust: native Trust accounts and sessions (fail-closed), ${storeText}${qrText}, no dev enrollment, no dev page.`
+      : dev
       ? `wasla-trust: DEV MODE — UNSAFE x-identity-id auth, dev enrollment on, ${storeText}${qrText}, dev page on /. Never expose this process to a network.`
       : `wasla-trust: core session auth (fail-closed), ${storeText}${qrText}, no dev enrollment, no dev page.`,
   };

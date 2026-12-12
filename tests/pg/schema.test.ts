@@ -67,7 +67,7 @@ describe.skipIf(!DATABASE_URL)("trust schema on PostgreSQL", () => {
     const migrate = await loadMigrate();
     await migrate(db.client);
     const { rows } = await db.client.query("select version, checksum from trust_schema_migrations order by 1");
-    expect(rows.map((r) => r.version)).toEqual(["0001", "0002", "0003", "0004"]);
+    expect(rows.map((r) => r.version)).toEqual(["0001", "0002", "0003", "0004", "0005"]);
     expect(rows[0].checksum).toMatch(/^[0-9a-f]{64}$/);
   });
 
@@ -145,7 +145,7 @@ describe.skipIf(!DATABASE_URL)("trust schema on PostgreSQL", () => {
         [S, C, "b".repeat(64)],
       ))?.code,
     ).toBe("23514");
-    // المحاولاتُ لا تعرفُ إلّا نطاقينِ ولا مفتاحاً إلّا مجزّأً.
+    // المحاولاتُ لا تعرفُ إلّا نطاقاتٍ مغلقةً (`0004` ثمّ `0005`) ولا مفتاحاً إلّا مجزّأً.
     for (const [scope, keyHash] of [["signup", "b".repeat(64)], ["login", "not-a-hash"]]) {
       expect(
         (await fails(
@@ -179,6 +179,25 @@ describe.skipIf(!DATABASE_URL)("trust schema on PostgreSQL", () => {
       [db.schema],
     );
     expect(rows).toEqual([]);
+    await db.client.query("rollback");
+  });
+
+  it("0005: per-client attempt scopes are accepted, the vocabulary stays closed", async () => {
+    await db.client.query("begin");
+    for (const scope of ["login", "recovery", "login_client", "register_client"]) {
+      await db.client.query(
+        `insert into trust_auth_attempt (scope, key_hash, result, created_at) values ($1, $2, 'failed', now())`,
+        [scope, "c".repeat(64)],
+      );
+    }
+    for (const scope of ["signup", "client", "login_ip"]) {
+      expect(
+        (await fails(
+          `insert into trust_auth_attempt (scope, key_hash, result, created_at) values ($1, $2, 'failed', now())`,
+          [scope, "c".repeat(64)],
+        ))?.code,
+      ).toBe("23514");
+    }
     await db.client.query("rollback");
   });
 
