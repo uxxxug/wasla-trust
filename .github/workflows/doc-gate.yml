@@ -1,3 +1,4 @@
+# negative-control: an unapproved workflow edit (2026-12-12)
 # Documentation gate — the Wasla governing rule:
 #   "No change is pushed or merged without the documentation it affects, in the same change."
 # Canonical policy: uxxxug/wasla-core · docs/governance/DOCUMENTATION_RULE.md
