@@ -36,17 +36,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-          # Trust became a private repository on 2026-12-07. `git fetch` of the base branch and
-          # of the PR head — issued by this workflow and by tools/doc-gate/integrity.mjs — needs
-          # the job-scoped GITHUB_TOKEN; anonymous fetch worked only while the repository was
-          # public. Persisting the credential in the checkout's local git config is what makes
-          # those fetches authenticate without writing any secret into a file in the repository,
-          # an environment dump, or a log line. The token is read-only (`contents: read`) and
-          # expires with the job. The `doc-gate` job runs only the engine loaded from the base
-          # branch; `doc-gate-selftest` does run PR-controlled test code, and that code could read
-          # this read-only, job-scoped token from `.git/config` — which grants nothing a PR author
-          # with write access does not already have.
-          persist-credentials: true
+          # Trust is public again (2026-12-08): anonymous HTTPS fetch of the base branch and of
+          # the PR head is sufficient, so the read-only job token is not written into .git/config
+          # for a job that executes PR-controlled test code. Returning the repository to private
+          # requires `persist-credentials: true` again, or `git fetch` fails with "could not read
+          # Username" (tools/doc-gate/README.md).
+          persist-credentials: false
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -84,17 +79,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-          # Trust became a private repository on 2026-12-07. `git fetch` of the base branch and
-          # of the PR head — issued by this workflow and by tools/doc-gate/integrity.mjs — needs
-          # the job-scoped GITHUB_TOKEN; anonymous fetch worked only while the repository was
-          # public. Persisting the credential in the checkout's local git config is what makes
-          # those fetches authenticate without writing any secret into a file in the repository,
-          # an environment dump, or a log line. The token is read-only (`contents: read`) and
-          # expires with the job. The `doc-gate` job runs only the engine loaded from the base
-          # branch; `doc-gate-selftest` does run PR-controlled test code, and that code could read
-          # this read-only, job-scoped token from `.git/config` — which grants nothing a PR author
-          # with write access does not already have.
-          persist-credentials: true
+          # Trust is public again (2026-12-08): anonymous HTTPS fetch of the base branch and of
+          # the PR head is sufficient, so the read-only job token is not written into .git/config
+          # for a job that executes PR-controlled test code. Returning the repository to private
+          # requires `persist-credentials: true` again, or `git fetch` fails with "could not read
+          # Username" (tools/doc-gate/README.md).
+          persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "20"
