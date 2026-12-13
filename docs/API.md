@@ -171,6 +171,28 @@
 - **`GET /v1/me/export`** يضيفُ `verification:{cases, level}` و`"verification_cases"` في `includes` حينَ يُركَّبُ التحقّق.
 - `404 {code:"not_found"}` لأيِّ مسارٍ أو فعلٍ آخرَ تحتَ البادئتين.
 
+## ٦.١ قنواتُ الاتّصالِ والربطُ بـCore (TR-10)
+
+المصادقةُ نفسُها (`Bearer` الحسابِ الأصيل؛ غيابُه ⇒ `401`). **لا يعودُ الرمزُ في أيِّ جواب**، والوجهةُ تُعرَضُ تلميحاً
+فقط (إلّا في التصديرِ لصاحبِها). القواعدُ في `docs/VERIFICATION.md` §٧.١–٧.٢. غيابُ الخدمةِ في الإقلاع ⇒ `503`.
+
+| المسار | الجسم | الأجوبة |
+| --- | --- | --- |
+| `POST /v1/verification/contact/otp` | `{channel:"email"\|"phone", destination}` (الهاتفُ E.164) | `202 {otp_id, channel, destination_hint, expires_at}` · `400 INVALID_REQUEST` · `429 RATE_LIMITED` · `503 SENDER_UNAVAILABLE` (لا منفذَ للقناة) |
+| `POST /v1/verification/contact/otp/confirm` | `{otp_id, code}` (ستُّ خانات) | `200 {channel:{channel, destination_hint, verified_at}, level}` · `404 NOT_FOUND` · `409 OTP_USED`/`OTP_LOCKED` · `410 OTP_EXPIRED` · `422 OTP_MISMATCH {attempts_remaining}` · `503` |
+| `GET /v1/verification/contact/channels` | — | `200 {channels:[{channel, destination_hint, verified_at}]}` |
+| `POST /v1/verification/contact/approve` | — | `200` المستوى (إعادةُ اعتمادٍ آمنةٌ إن تعذّرَ بعدَ الاستهلاك) · `404` بلا قناةٍ موثَّقة |
+| `POST /v1/verification/core-link` | `{channel:"email"\|"phone"}` (قناةٌ موثَّقة) | `200` العرض · `400` · `409 CHANNEL_NOT_VERIFIED` · `502 CORE_REFUSED`/`CORE_CONTRACT_VIOLATION`/`CORE_INVALID_REQUEST` · `503 CORE_LINKS_DISABLED`/`CORE_UNAVAILABLE` |
+| `GET /v1/verification/core-link` | — | `200` العرض (يقرأُ القضيّةَ من Core إن وُجِدَ تعارض) |
+
+**العرض:** `{status:"not_linked"|"linked"|"conflict", channel, account_link_id, review_case:{review_case_id, conflict_kind,
+status, decision, decision_reason, assigned, opened_at, updated_at, resolved_at, read_at}|null, review_case_fresh,
+review_owner:"wasla-core", read_only:true, grants_permissions:false}` — بلا معرّفِ هويّةٍ من Core. لا مسارَ في Trust
+يسندُ قضيّةً أو يقرّرُها أو يستأنفُها: ذلك في Core وحدَه.
+
+- **`GET /v1/me/export`** يضيفُ `contact_channels` (بالوجهةِ كاملةً لصاحبِها، بلا رمزٍ ولا تجزئة) و`core_link`،
+  واسمَيهما في `includes`، حينَ تُركَّبُ الخدمتان.
+
 ## ٧. مخطَّطٌ في الدفعاتِ القادمة (غيرُ موجودٍ اليوم)
 
 | المسار المقترَح | القصّة | الدفعة |

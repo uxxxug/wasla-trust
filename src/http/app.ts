@@ -34,6 +34,8 @@ import { parseResolveBody } from "../trust/resolve.js";
 import { parseEnrollmentBody, type DevEnrollment } from "../trust/enrollment.js";
 import { bearerToken, type AccountErrorCode, type AccountService } from "../trust/accounts.js";
 import type { VerificationService } from "../verification/service.js";
+import type { ContactService } from "../verification/contact.js";
+import type { CoreLinkService } from "../verification/core-links.js";
 import { handleVerificationRoute } from "./verification-routes.js";
 import { AuthUnavailable, type Authenticator } from "./auth.js";
 import { CORE_EVENTS_PATH } from "../events/receiver.js";
@@ -94,6 +96,10 @@ export interface TrustAppOptions {
    * الأصيل. يحتاجُ `accounts`؛ غيابُ أحدِهما يجعلُ المساراتِ مجهولةً كأيِّ مسار.
    */
   readonly verification?: VerificationService;
+  /** TR-10: توثيقُ قنواتِ الاتّصالِ برمز (`/v1/verification/contact/*`). */
+  readonly contact?: ContactService;
+  /** TR-10: ربطُ Core وعرضُ قضيّةِ المراجعة (`/v1/verification/core-link`). */
+  readonly coreLinks?: CoreLinkService;
   /**
    * يصدّقُ آخرَ عنوانٍ في `x-forwarded-for` لحدِّ العميل — فقط خلفَ وكيلٍ عكسيٍّ يكتبُه بنفسِه
    * (`TRUST_TRUSTED_PROXY=1`). الافتراضيُّ: عنوانُ المقبس.
@@ -311,7 +317,14 @@ export function createTrustHandler(options: TrustAppOptions): Handler {
     }
     if (options.accounts !== undefined && options.verification !== undefined) {
       const handled = await handleVerificationRoute(
-        { accounts: options.accounts, verification: options.verification, send, body },
+        {
+          accounts: options.accounts,
+          verification: options.verification,
+          ...(options.contact ? { contact: options.contact } : {}),
+          ...(options.coreLinks ? { coreLinks: options.coreLinks } : {}),
+          send,
+          body,
+        },
         request,
         response,
         path,
@@ -432,6 +445,25 @@ export function createTrustHandler(options: TrustAppOptions): Handler {
           verification: { cases: mine.value.cases, level: mine.value.level },
           includes: [...result.value.includes, "verification_cases"],
         };
+      }
+      // TR-10: قنواتُ الاتّصالِ الموثَّقةُ (بوجهتِها) وحالةُ الربطِ في Core بياناتُ صاحبِها كذلك.
+      if (options.contact !== undefined) {
+        const channels = await options.contact.exportChannels(viewer);
+        if (!channels.ok) {
+          send(response, 503, { code: channels.error.code });
+          return;
+        }
+        const base = exported as { includes: string[] };
+        exported = { ...base, contact_channels: channels.value, includes: [...base.includes, "contact_channels"] };
+      }
+      if (options.coreLinks !== undefined) {
+        const link = await options.coreLinks.status(viewer);
+        if (!link.ok) {
+          send(response, 503, { code: link.error });
+          return;
+        }
+        const base = exported as { includes: string[] };
+        exported = { ...base, core_link: link.value, includes: [...base.includes, "core_link"] };
       }
       const payload = JSON.stringify(exported);
       response.writeHead(200, {

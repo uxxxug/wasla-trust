@@ -60,7 +60,7 @@ credential() {
   ( cd "$CORE_DIR" && DATABASE_URL="$CORE_DB" node dist/platform/bootstrap/main.js --service-name "$1" --organization "$ORG" --roles "$2" ) | json_field access_token
 }
 OPERATOR_TOKEN="$(credential trust-core-live-operator platform_admin)"
-SERVICE_TOKEN="$(credential wasla-market service)"
+SERVICE_TOKEN="$(credential wasla-trust service)"
 
 ( env -C "$CORE_DIR" NODE_ENV=production DATABASE_URL="$CORE_DB" PORT="$CORE_PORT" node dist/server.js >"$WORK/logs/core-api.log" 2>&1 & echo $! >"$WORK/core-api.pid" )
 for _ in $(seq 1 120); do
@@ -122,6 +122,8 @@ ENV_FILE="$WORK/env"
   echo "CORE_LIVE_OPERATOR_TOKEN=$OPERATOR_TOKEN"
   echo "CORE_LIVE_SERVICE_TOKEN=$SERVICE_TOKEN"
   echo "CORE_LIVE_SHA=$(git -C "$CORE_DIR" rev-parse HEAD)"
+  echo "CORE_LIVE_DIR=$CORE_DIR"
+  echo "CORE_LIVE_ORGANIZATION_ID=$ORG"
   echo "CORE_LIVE_TRUST_DATABASE_URL=$TRUST_DB"
   echo "CORE_LIVE_EVENT_SECRET=$EVENT_SECRET"
   echo "CORE_LIVE_SUBSCRIPTION_ID=$SUBSCRIPTION_ID"

@@ -9,6 +9,8 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { bearerToken, type AccountErrorCode, type AccountService } from "../trust/accounts.js";
 import type { Principal, VerificationErrorCode, VerificationService } from "../verification/service.js";
+import type { ContactErrorCode, ContactFailure, ContactService } from "../verification/contact.js";
+import type { CoreLinkErrorCode, CoreLinkService } from "../verification/core-links.js";
 
 export function verificationStatusOf(code: VerificationErrorCode): number {
   switch (code) {
@@ -33,6 +35,45 @@ export function verificationStatusOf(code: VerificationErrorCode): number {
   }
 }
 
+export function contactStatusOf(code: ContactErrorCode): number {
+  switch (code) {
+    case "INVALID_REQUEST":
+      return 400;
+    case "NOT_FOUND":
+      return 404;
+    case "OTP_USED":
+    case "OTP_LOCKED":
+      return 409;
+    case "OTP_EXPIRED":
+      return 410;
+    case "OTP_MISMATCH":
+      return 422;
+    case "RATE_LIMITED":
+      return 429;
+    case "SENDER_UNAVAILABLE":
+    case "CONTACT_STORE_UNAVAILABLE":
+    case "VERIFICATION_UNAVAILABLE":
+      return 503;
+  }
+}
+
+export function coreLinkStatusOf(code: CoreLinkErrorCode): number {
+  switch (code) {
+    case "INVALID_REQUEST":
+      return 400;
+    case "CHANNEL_NOT_VERIFIED":
+      return 409;
+    case "CORE_REFUSED":
+    case "CORE_CONTRACT_VIOLATION":
+    case "CORE_INVALID_REQUEST":
+      return 502;
+    case "CORE_LINKS_DISABLED":
+    case "CORE_LINK_STORE_UNAVAILABLE":
+    case "CORE_UNAVAILABLE":
+      return 503;
+  }
+}
+
 function accountFailure(code: AccountErrorCode): { status: number; code: string } {
   if (code === "ACCOUNT_SUSPENDED" || code === "FORBIDDEN") return { status: 403, code };
   if (code === "ACCOUNT_STORE_UNAVAILABLE") return { status: 503, code };
@@ -42,6 +83,10 @@ function accountFailure(code: AccountErrorCode): { status: number; code: string 
 export interface VerificationRouteDeps {
   readonly accounts: AccountService;
   readonly verification: VerificationService;
+  /** TR-10: توثيقُ القنواتِ برمز. غيابُه ⇒ `503 contact_unavailable`. */
+  readonly contact?: ContactService;
+  /** TR-10: ربطُ Core وعرضُ قضيّةِ المراجعةِ للقراءة. غيابُه ⇒ `503 CORE_LINKS_DISABLED`. */
+  readonly coreLinks?: CoreLinkService;
   readonly send: (response: ServerResponse, status: number, body: unknown) => void;
   readonly body: (request: IncomingMessage) => Promise<unknown | null>;
 }
@@ -72,6 +117,35 @@ export async function handleVerificationRoute(
     else send(response, status, wrap ? wrap(result.value) : result.value);
   };
   const method = request.method;
+
+  // ── قنواتُ الاتّصالِ وربطُ Core (TR-10) ──
+  if (path.startsWith("/v1/verification/contact/") || path === "/v1/verification/core-link") {
+    const contact = deps.contact;
+    const links = deps.coreLinks;
+    const replyContact = <T>(result: { ok: true; value: T } | { ok: false; error: ContactFailure }, status = 200, wrap?: (v: T) => unknown): void => {
+      if (!result.ok) send(response, contactStatusOf(result.error.code), result.error);
+      else send(response, status, wrap ? wrap(result.value) : result.value);
+    };
+    if (path === "/v1/verification/core-link") {
+      if (links === undefined) send(response, 503, { code: "CORE_LINKS_DISABLED" });
+      else if (method === "GET" || method === "POST") {
+        const result = method === "GET" ? await links.status(p.account_id) : await links.link(p.account_id, await deps.body(request));
+        if (!result.ok) send(response, coreLinkStatusOf(result.error), { code: result.error });
+        else send(response, 200, result.value);
+      } else send(response, 404, { code: "not_found" });
+      return true;
+    }
+    if (contact === undefined) {
+      send(response, 503, { code: "contact_unavailable" });
+      return true;
+    }
+    if (path === "/v1/verification/contact/otp" && method === "POST") replyContact(await contact.issue(p.account_id, await deps.body(request)), 202);
+    else if (path === "/v1/verification/contact/otp/confirm" && method === "POST") replyContact(await contact.confirm(p.account_id, await deps.body(request)));
+    else if (path === "/v1/verification/contact/channels" && method === "GET") replyContact(await contact.channels(p.account_id), 200, (channels) => ({ channels }));
+    else if (path === "/v1/verification/contact/approve" && method === "POST") replyContact(await contact.approve(p.account_id));
+    else send(response, 404, { code: "not_found" });
+    return true;
+  }
 
   // ── المستخدم ──
   if (path === "/v1/verification/cases" && method === "POST") {

@@ -303,35 +303,35 @@ export function createVerificationService(options: VerificationServiceOptions): 
     const sameStatusMaintenance = (action === "evidence_purged" || action === "erased") && patch.status === c.status;
     if (!sameStatusMaintenance && !transitionAllowed(c.status, patch.status, action)) return err("INVALID_TRANSITION");
     const next: VerificationCase = { ...c, ...patch, version: c.version + 1, updated_at: at };
-    let outbox: OutboxEventInput[] | undefined;
     const touchesLevel = c.status === "approved" || next.status === "approved";
-    if (touchesLevel && options.onLevelChange !== undefined) {
-      // «قبلُ» يعدُّ القضيّةَ المنتقلةَ على حالِها المخزَّنة: موافقةٌ تنتهي الآنَ كانت سارية — وإلّا لما
-      // رأى الانتهاءُ تغيّراً، فيضيعُ الحدث.
-      const before = await computeLevel(
-        c.subject_account_id,
-        at,
-        c.status === "approved" ? { ...c, approval_expires_at: "9999-12-31T23:59:59.999Z" } : undefined,
-      );
-      const after = await computeLevel(c.subject_account_id, at, next);
-      if (!before.ok || !after.ok) return STORE;
-      if (before.value.level !== after.value.level) {
-        outbox = [
-          ...options.onLevelChange({
-            account_id: c.subject_account_id,
-            previous: before.value.level,
-            level: after.value.level,
-            cause: { case_id: c.case_id, kind: c.kind, action },
-            at,
-          }),
-        ];
-      }
-    }
+    const onLevelChange = options.onLevelChange;
+    // المستوى «قبلُ» و«بعدُ» يُحسَبانِ داخلَ معاملةِ الكتابةِ من قضايا الصاحبِ تحتَ قفلِه (`store.transition`).
+    const events =
+      touchesLevel && onLevelChange !== undefined
+        ? (subjectCases: readonly VerificationCase[]): readonly OutboxEventInput[] => {
+            // «قبلُ» يعدُّ القضيّةَ المنتقلةَ على حالِها المخزَّنة: موافقةٌ تنتهي الآنَ كانت سارية — وإلّا لما
+            // رأى الانتهاءُ تغيّراً، فيضيعُ الحدث.
+            const before = levelOf(
+              new Set(
+                approvedKindsAt(subjectCases, at, c.status === "approved" ? { ...c, approval_expires_at: "9999-12-31T23:59:59.999Z" } : undefined).keys(),
+              ),
+            );
+            const after = levelOf(new Set(approvedKindsAt(subjectCases, at, next).keys()));
+            if (before === after) return [];
+            return onLevelChange({
+              account_id: c.subject_account_id,
+              previous: before,
+              level: after,
+              cause: { case_id: c.case_id, kind: c.kind, action },
+              at,
+            });
+          }
+        : undefined;
     const written = await store.transition({
       expect: { status: c.status, version: c.version },
       next,
       log: logOf(c, next.status, action, actor, reason, at),
-      ...(outbox ? { outbox } : {}),
+      ...(events ? { events } : {}),
     });
     if (!written.ok) return STORE;
     if (written.value === "stale") return err("STALE");

@@ -6,8 +6,9 @@
 
 ## ١. الحالةُ اليوم
 
-**Trust يستهلكُ حدثاً واحداً حقيقيّاً منذ TR-7 (2026-12-11): `core.identity.verified` v1** من Core، ولا يُصدِرُ
-أيَّ حدث. لا ناقلَ ولا صندوقَ صادر؛ صندوقُ الواردِ جدولٌ في قاعدةِ Trust (`trust_inbound_event`).
+**Trust يستهلكُ حدثاً واحداً حقيقيّاً منذ TR-7 (2026-12-11): `core.identity.verified` v1** من Core؛ صندوقُ الواردِ
+جدولٌ في قاعدةِ Trust (`trust_inbound_event`). **ومنذ TR-10 (2026-12-13) يكتبُ حدثاً واحداً في صندوقِ صادرٍ دائم:
+`trust.verification.changed` v1** (§٣.١) — **مكتوبٌ لا مُسلَّم**: لا ناقلَ يرسلُه ولا مستهلكَ مسجَّلاً بعد.
 
 ### ١.١ `core.identity.verified` v1 — العقدُ والتسليمُ والاستهلاك
 
@@ -56,11 +57,29 @@
 | `core.identity.public_handle_rotated` | **اقتراحُ اسمٍ فقط** | Core | تدويرُ `qr_token_version` يُبطلُ الرموزَ القديمة | كذلك؛ تأخُّرُ الحدثِ يعني قبولَ رمزٍ قديمٍ مدّةَ التأخّر — يُقاسُ قبلَ الاعتماد |
 | `core.identity.erased` | **اقتراحُ اسمٍ فقط** | Core | محوُ الشخصِ من كلِّ ما يعرضُه Trust (`erased_at`، شاهدُ `wasla_code_tombstones`) | كذلك؛ الفشلُ يُعيدُ المحاولةَ ولا يُسقطُ الحدث |
 
-## ٣. ما سيُصدِرُه Trust — لا شيءَ في الـMVP
+## ٣. ما يُصدِرُه Trust
 
-لا حدثَ صادراً بلا مستهلكٍ مسمّى (قاعدةُ BRIEF). لا Core ولا Move ولا Market يحتاجُ اليومَ حدثاً من Trust.
-عندما يظهرُ مستهلكٌ (مثلاً Core يحتاجُ معرفةَ «حظرٍ» لمنعِ إسنادٍ في Move)، يُكتَبُ هنا أوّلاً بمالكِه
-ومستهلكيه، ثمَّ يمرُّ بكتالوجِ Core.
+### ٣.١ `trust.verification.changed` v1 — **مكتوبٌ في الصادر؛ غيرُ مسجَّلٍ في Core؛ لا تسليم**
+
+- **العقد:** `contracts/events/trust.verification.changed.v1.schema.json` (المالك: `wasla-trust`). الظرفُ بشكلِ ظرفِ
+  Core (`event_id`، `event_type`، `version`، `producer`، `occurred_at`، `correlation_id`، `causation_id`،
+  `entity_type: trust_account`، `entity_id`)، والحمولة: `account_id`، `previous_level`، `level`،
+  `cause {case_id, kind, action ∈ approve|revoke|expire}`، `changed_at`، و**`grants_permissions` ثابتٌ `false`
+  وإلزاميّ** (قرارُ المالك: التحقّقُ لا يمنحُ صلاحيّة، ولا يجوزُ لمستهلكٍ أن يشتقَّ منه سلطة).
+- **ما لا يحملُه:** لا دليلَ ولا رقمَ وثيقةٍ ولا بريدَ ولا هاتفَ ولا معرّفَ هويّةٍ من Core.
+- **متى:** كلُّ انتقالٍ يغيّرُ مستوى الحساب، ويُحسَبُ تحتَ قفلٍ لكلِّ صاحبِ قضايا (`pg_advisory_xact_lock`) فتتسلسلُ
+  أحداثُ الحسابِ الواحد: `previous_level` لكلِّ حدثٍ هو `level` الذي قبله (عيبُ سباقٍ أُصلِح — `docs/VERIFICATION.md` §٧).
+- **الكتابة:** في `trust_outbox` **بمعاملةِ الانتقالِ نفسِها** (`writeTrustOutbox`)؛ الجدولُ إلحاقيٌّ (لا حذفَ ولا
+  `truncate`، و`published_at` يُكتَبُ مرّةً واحدة). المنتِجُ `src/events/trust-verification.ts` والمدقِّقُ الحرفيُّ
+  `verificationChangedViolation`.
+- **مختبَر:** `tests/trust-verification-event.test.ts` (الثابتُ في الملفّ، والمدقِّقُ يطابقُ المخطّطَ حقلاً بحقل، ويرفضُ
+  `true`)، و`tests/pg/contact-integrity.test.ts` (صفٌّ حقيقيٌّ في `trust_outbox` على PostgreSQL يطابقُ العقد).
+- **ما ينقصُه (قرارٌ عابرٌ للمستودعات):** ظرفُ Core عندَ `e86dcbf` يقصرُ `event_type` على `^(core|move|market)\.`
+  والمنتِجَ على `core|move|market`، فلا يقبلُ `wasla-trust` ولا `trust.*` بعد. تسجيلُه في `contracts/registry.json`
+  وكتالوجِ Core، وتوسيعُ الظرف، وناقلٌ يسلّمُه من `trust_outbox` — **طلبٌ في Core بقرارٍ من المالك**، ولا مستهلكَ
+  مسمّى بعد (قاعدةُ BRIEF: لا تسليمَ بلا مستهلك). حتّى ذلك الحين الحدثُ سجلٌّ دائمٌ يمكنُ ترحيلُه، لا تكامل.
+
+لا حدثَ صادراً آخر. عندما يظهرُ مستهلكٌ لحدثٍ جديد، يُكتَبُ هنا أوّلاً بمالكِه ومستهلكيه، ثمَّ يمرُّ بكتالوجِ Core.
 
 ## ٤. لماذا لا يُقرأُ Core مباشرةً بدلاً من الأحداث
 
