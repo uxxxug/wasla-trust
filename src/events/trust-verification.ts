@@ -2,7 +2,8 @@
  * الغرض: إنتاجُ `trust.verification.changed` v1 (TR-10) — ظرفُ الحدثِ الذي يُكتَبُ في صادرِ Trust حينَ يتغيّرُ
  *   مستوى التحقّقِ لحساب، ومدقِّقٌ حرفيٌّ للعقد `contracts/events/trust.verification.changed.v1.schema.json`.
  * الحالة: منفَّذ. الكتابةُ في `trust_outbox` بمعاملةِ الانتقالِ نفسِها (`src/verification/store-pg.ts`)؛ والناقلُ
- *   `src/events/outbox-relay.ts` منفَّذٌ لكنَّه **مغلقٌ حتّى يقبلَ Core المثبَّتُ `trust.*`** ولا مستهلكَ مسجَّلاً — فلا يُدّعى تسليم.
+ *   `src/events/outbox-relay.ts` يسلّمُه إلى Core (المثبَّتُ `0453cb3` يقبلُ `trust.*`) حينَ يُشغَّلُ بـ`TRUST_OUTBOX_RELAY=on`؛
+ *   لم يُنشَر، ولا مشتركَ في Core يعملُ به (يُحفَظُ ويُعلَّمُ معالَجاً) — فلا يُدّعى تكامل.
  * ينتمي إلى: events
  *
  * ## `grants_permissions: false`

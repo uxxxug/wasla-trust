@@ -199,8 +199,8 @@ review_owner:"wasla-core", read_only:true, grants_permissions:false}` — بلا
 (`contracts/openapi/core-v1.yaml`، `POST /v1/events`): يرسلُ ظرفَ `trust.verification.changed` v1 كما في
 `contracts/events/trust.verification.changed.v1.schema.json` مع `Authorization: Bearer <TRUST_CORE_SERVICE_TOKEN>`
 و`x-correlation-id`، وينتظرُ `202 {event_id, accepted, first_delivery}`. `contracts/core-pin.json` يحملُ منذ الآن
-`capabilities.trust_event_ingress` (اليومَ `false`: ظرفُ Core عندَ `e86dcbf` لا يقبلُ `wasla-trust`)، والناقلُ لا يعملُ
-إلّا حينَ تكونُ `true`. التصنيفُ والترتيبُ والإغلاقُ في `docs/EVENTS.md` §٣.٢.
+`capabilities.trust_event_ingress` (`true` منذ `0453cb3`، CORE #128؛ كانت `false` عندَ `e86dcbf`)، والناقلُ لا يعملُ
+إلّا حينَ تكونُ `true`. اعتمادُ Trust (`service_name` `wasla-trust`، صلاحيّةُ `events.submit`) لا يُرسِلُ إلّا `trust.*`. التصنيفُ والترتيبُ والإغلاقُ في `docs/EVENTS.md` §٣.٢.
 
 ## ٧. مخطَّطٌ في الدفعاتِ القادمة (غيرُ موجودٍ اليوم)
 

@@ -60,12 +60,31 @@ describe.skipIf(!DIR)("Core contract pin against the real Core checkout", () => 
     expect(enumOf(review, "system")).toContain("wasla-trust");
   });
 
-  it("capabilities.trust_event_ingress is true exactly when the pinned Core envelope admits wasla-trust and trust.*", () => {
+  it("capabilities.trust_event_ingress is true exactly when the pinned Core admits wasla-trust and holds Trust's contract byte for byte", () => {
+    // Core #128 (0453cb3) قبلَ `trust.*` في الحافّةِ دونَ توسيعِ ملفِّ `envelope.schema.json` المنشور (توسيعُه كسرٌ بقاعدةِ
+    // R-6/C1 وقرارُ مالك): فالقبولُ يُقرأُ من السجلّ — عقدٌ مالكُه `wasla-trust` ونسختُه في Core مطابقةٌ لملفِّ Trust بايتاً
+    // ببايت (قاعدةُ X3 في Core) — أو من ظرفٍ منشورٍ يقبلُه. والبرهانُ التشغيليُّ في `events-ingress.test.ts`.
     const envelope = JSON.parse(readFileSync(join(DIR!, "contracts/events/envelope.schema.json"), "utf8")) as {
       properties: { producer: { enum: string[] }; event_type: { pattern: string } };
     };
-    const admits =
+    const envelopeAdmits =
       envelope.properties.producer.enum.includes("wasla-trust") && new RegExp(envelope.properties.event_type.pattern).test("trust.verification.changed");
-    expect(pin.capabilities.trust_event_ingress).toBe(admits);
+    const registry = JSON.parse(readFileSync(join(DIR!, "contracts/registry.json"), "utf8")) as {
+      contracts: Array<{ id: string; owner: string; file: string }>;
+      vendored?: Array<{ repo: string; path: string; core: string }>;
+    };
+    const FILE = "contracts/events/trust.verification.changed.v1.schema.json";
+    const entry = registry.contracts.find((c) => c.id === "trust.verification.changed.v1");
+    const held = registry.vendored?.some((v) => v.repo === "wasla-trust" && v.path === FILE) ?? false;
+    let identical = false;
+    if (entry !== undefined) {
+      const ours = readFileSync(new URL(`../../${FILE}`, import.meta.url));
+      identical = Buffer.compare(ours, readFileSync(join(DIR!, entry.file))) === 0;
+      // Core يحملُ نسختَنا: أيُّ تعديلٍ هنا يحتاجُ البايتاتِ نفسَها في Core، وإلّا فشلَت X3 هناك.
+      expect(identical, `${FILE} differs from CORE's held copy`).toBe(true);
+      expect(entry.owner).toBe("wasla-trust");
+    }
+    const registryAdmits = entry !== undefined && held && identical;
+    expect(pin.capabilities.trust_event_ingress).toBe(envelopeAdmits || registryAdmits);
   });
 });

@@ -12,9 +12,13 @@ describe("outboxRelayConfigFromEnv", () => {
     for (const v of [undefined, "", "off"]) expect(outboxRelayConfigFromEnv({ ...full, TRUST_OUTBOX_RELAY: v }, true)).toEqual({ enabled: false });
   });
 
-  it("refuses on while the pinned Core does not admit trust.* (today's pin)", () => {
-    expect(CORE_PIN_TRUST_EVENT_INGRESS).toBe(false);
-    expect(() => outboxRelayConfigFromEnv(full)).toThrow(OutboxRelayRefused);
+  it("refuses on while the pinned Core does not admit trust.*", () => {
+    expect(() => outboxRelayConfigFromEnv(full, false)).toThrow(OutboxRelayRefused);
+  });
+
+  it("defaults to the pin: Core 0453cb3 admits trust.*, so on is accepted", () => {
+    expect(CORE_PIN_TRUST_EVENT_INGRESS).toBe(true);
+    expect(outboxRelayConfigFromEnv(full)).toMatchObject({ enabled: true });
   });
 
   it("refuses any other flag value, missing URL or token, a non-http URL, and plain http in production", () => {

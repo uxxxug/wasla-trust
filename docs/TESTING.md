@@ -65,6 +65,12 @@
 Core المسحوب، و`tests/core-live/events-ingress.test.ts` رفضَ Core الحقيقيِّ لمغلّفِ Trust ما دامت `false`. فحصُ الطفرة:
 إزالةُ حجبِ رأسِ السلسلة (في المخزنين) أو توقّفِ `401/403` تُسقِطُ 10 اختبارات.
 
+**تثبيتُ Core عندَ `0453cb3` (2026-12-13):** `tests/core-live/events-ingress.test.ts` يسلّمُ بالناقلِ إلى Core حقيقيّ
+(حدثانِ بالترتيب، ثمّ `first_delivery:false`)، ويُثبتُ رفضَ Core نفسِه لـ`grants_permissions:true` (`400`) ولـ`core.*` باعتمادِ
+Trust (`403`). `tests/core-live/contract-pin.test.ts` يشترطُ أن يطابقَ `contracts/events/trust.verification.changed.v1.schema.json`
+نسخةَ Core بايتاً ببايت (أُثبِتَ بإعادةِ وصفِ #78: يسقط). محلّيّاً (Node 26.15.0، PostgreSQL 18): `tests/core-live` 30 ناجحاً
+و1 متخطّى (حالةُ الرفضِ لتثبيتٍ لا يقبل)، والمجموعةُ كاملةً 446 ناجحاً، والانحرافُ بلا جديد.
+
 ## ٢. التشغيل
 
 المشغّل: **`vitest@4.1.12`** (منذ TR-1؛ يدعمُ Node 20 الذي يستخدمُه CI؛ `vitest@5` يتطلّبُ Node ≥ 22.12 فلم يُعتمَد بعد).

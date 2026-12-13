@@ -3,8 +3,8 @@
  *   الغلافَ ويردُّ `202 {event_id, accepted, first_delivery}`؛ إعادةُ التسليمِ بالمعرّفِ نفسِه آمنةٌ وتردُّ
  *   `first_delivery: false`). Trust لا يقرّرُ شيئاً هنا: الحدثُ بيانٌ لا صلاحيّة (`grants_permissions: false`).
  * الحالة: منفَّذٌ **ومغلقٌ افتراضيّاً** (Fail-Closed): لا يعملُ إلّا بـ`TRUST_OUTBOX_RELAY=on`، ويرفضُ الإقلاعَ ما دامَ
- *   Core المثبَّتُ (`contracts/core-pin.json`) لا يقبلُ المنتِجَ `wasla-trust` ولا البادئةَ `trust.` — وهو حالُ
- *   `e86dcbf`. يُفتَحُ بتحديثِ التثبيت (خطوتا البصمة) لا بمتغيّرِ بيئة.
+ *   Core المثبَّتُ (`contracts/core-pin.json`) لا يقبلُ المنتِجَ `wasla-trust` ولا البادئةَ `trust.` — وكانَ حالَ
+ *   `e86dcbf`؛ ومنذ `0453cb3` (CORE #128) يقبلُهما، فالإعدادُ وحدَه (`on` + URL + رمز) يفتحُه. يُغلَقُ بتثبيتٍ لا يقبلُ لا بمتغيّرِ بيئة.
  * ينتمي إلى: events
  *
  * ## القرارات
@@ -30,7 +30,7 @@ import { TRUST_VERIFICATION_CHANGED, verificationChangedViolation } from "./trus
  * هل يقبلُ Core المثبَّتُ أحداثَ `trust.*` من المنتِجِ `wasla-trust`؟ مرآةٌ لـ`contracts/core-pin.json`
  * (`capabilities.trust_event_ingress`)، واختبارُ `tests/core-pin.test.ts` يشترطُ تطابقَهما. يتغيّرُ مع تحديثِ التثبيتِ وحدَه.
  */
-export const CORE_PIN_TRUST_EVENT_INGRESS = false;
+export const CORE_PIN_TRUST_EVENT_INGRESS = true;
 
 export interface RelayLimits {
   readonly baseBackoffMs: number;
