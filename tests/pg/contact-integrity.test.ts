@@ -121,7 +121,10 @@ describe.skipIf(!DATABASE_URL)("contact channels and outbox [postgres]", () => {
     const id = rows[0].id as string;
     expect(await refused("update trust_outbox set envelope = '{}'::jsonb where event_id = $1", [id])).toContain("immutable");
     expect(await refused("delete from trust_outbox where event_id = $1", [id])).toContain("append-only");
-    expect(await refused("truncate trust_outbox")).toContain("append-only");
+    // منذ `0008` يُرفَضُ `truncate` البسيطُ أوّلاً بالمفتاحِ الأجنبيِّ من `trust_outbox_delivery`؛ و`cascade` يتجاوزُ ذلك
+    // فيبلغُ مشغّلَ الإلحاقيّةِ نفسَه — فكلاهما مرفوض، والمشغّلُ ما زالَ مختبَراً.
+    expect(await refused("truncate trust_outbox")).toMatch(/append-only|foreign key/);
+    expect(await refused("truncate trust_outbox cascade")).toContain("trust_outbox is append-only");
     await pool.query("update trust_outbox set published_at = now() where event_id = $1", [id]);
     expect(await refused("update trust_outbox set published_at = now() where event_id = $1", [id])).toContain("written once");
   });

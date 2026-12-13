@@ -3,7 +3,7 @@
 > **القاعدة:** Trust يملكُ قاعدتَه وحدَه (`DATABASE_URL` الخاصّ به). لا جدولَ هنا يقرأُ قاعدةَ غيرِه، ولا مفتاحَ أجنبيّاً
 > إلى نظامٍ آخر. الهجراتُ في `migrations/NNNN_*.sql`، ويطبّقُها `scripts/db-migrate.mjs` ببصمةٍ لكلِّ ملفّ.
 
-## ١. الجداول (عندَ `0007_contact_channels.sql`)
+## ١. الجداول (عندَ `0008_outbox_delivery.sql`)
 
 | الجدول | المالك | المصدر | ما فيه |
 | --- | --- | --- | --- |
@@ -28,7 +28,8 @@
 | `trust_contact_otp` | Trust | النظام (TR-10) | رمزُ توثيقِ قناةٍ لمرّةٍ واحدة: `channel` (`email`/`phone`)، الوجهةُ الموحَّدةُ وتجزئتُها وتلميحُها، `code_hash` (HMAC، لا الرمز)، `attempts ≤ max_attempts`، `expires_at` (≤ ساعة)، و`consumed_at` أو `voided_at` |
 | `trust_contact_channel` | Trust | النظام (TR-10) | القناةُ الموثَّقةُ لكلِّ `(account_id, channel)`: الوجهةُ وتلميحُها و`verified_at` والرمزُ الذي وثّقَها |
 | `trust_core_link` | Trust | Core (TR-10، `POST /v1/account-links`) | حالةُ الربطِ في Core لكلِّ حساب: `linked`/`conflict`، `account_link_id` أو `review_case_id`، ونسخةُ آخرِ قراءةٍ للقضيّة (`last_case`) وزمنُها — **بلا معرّفِ هويّةٍ من Core** |
-| `trust_outbox` | Trust | النظام (TR-10) | **صندوقُ الصادر**: `event_id`، `event_type`، `version`، `entity_id`، `occurred_at`، `envelope` (jsonb)، `published_at` |
+| `trust_outbox` | Trust | النظام (TR-10) | **صندوقُ الصادر**: `event_id`، `event_type`، `version`، `entity_id`، `occurred_at`، `envelope` (jsonb)، `published_at`، و`seq` (هويّةٌ مولَّدة، منذ `0008`) |
+| `trust_outbox_delivery` | Trust | النظام (ناقلُ الصادر، `0008`) | حالةُ تسليمِ كلِّ حدثٍ جرّبَه الناقل: `attempts`، `last_attempt_at`، `next_attempt_at`، `last_outcome` (`retry`/`refused`/`rejected`/`delivered`)، `last_status` (رمزُ HTTP فقط، لا جسم)، `dead_at` |
 | `trust_schema_migrations` | Trust | `scripts/db-migrate.mjs` | رقمُ الهجرةِ واسمُها وبصمتُها `sha256`؛ تعديلُ هجرةٍ مطبَّقةٍ يُرفَض |
 
 ## ٢. أعمدةٌ موروثةٌ من Move أُزيلَت (H-3، TR-2)
@@ -104,6 +105,16 @@ Core وحدَه، لا عبرَ هذا العمود.
   على الرمزِ عندَ المحاولة؛ و`writeTrustOutbox` داخلَ معاملةِ انتقالِ التحقّق.
 - مختبَرٌ في `tests/pg/contact-integrity.test.ts` و`tests/pg/schema.test.ts` و`tests/conformance/contact-otp.test.ts`.
 - لا تراجعَ آليّ (الصادرُ سجلّ)؛ التراجعُ قرارُ مالكٍ بنسخةٍ احتياطيّة.
+
+### ١.٦ `0008_outbox_delivery.sql` (ناقلُ الصادر، 2026-12-13)
+
+- `trust_outbox.seq bigint generated always as identity` بفهرسٍ فريد و`(entity_id, seq)`؛ الصفوفُ القائمةُ تُرقَّمُ عندَ
+  الإضافة، ولا يُكتَبُ يدويّاً. مشغّلُ `trust_outbox_guard` (0007) لا يتغيّر: يبقى التحديثُ الوحيدُ ختمَ `published_at`.
+- `trust_outbox_delivery` (مفتاحُه `event_id` أجنبيٌّ إلى `trust_outbox`): قيودٌ تربطُ الحالةَ بحقولِها (الميّتُ بلا موعد،
+  الحيُّ غيرُ المسلَّمِ بموعد، المسلَّمُ بلا موعدٍ ولا موت). `trust_outbox_delivery_guard`: لا حذف؛ `attempts` يزيدُ واحداً
+  بالضبط؛ الزمنُ لا يرجع؛ الميّتُ والمسلَّمُ نهائيّان. ولا `truncate`.
+- مختبَرٌ في `tests/pg/outbox-delivery.test.ts` و`tests/pg/schema.test.ts` و`tests/conformance/outbox-relay.test.ts`.
+- لا تراجعَ آليّ: `drop table trust_outbox_delivery` يُسقطُ سجلَّ المحاولات، و`alter table trust_outbox drop column seq`.
 
 ## ٣. مخزنُ PostgreSQL
 
