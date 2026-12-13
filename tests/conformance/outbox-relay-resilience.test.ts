@@ -329,10 +329,20 @@ for (const [name, make] of worlds) {
       const a = event(randomUUID());
       await world.append(a);
       script = (_e, nth) => (nth === 1 ? { kind: "late", delayMs: TIMEOUT_MS * 3 } : { kind: "accept" });
-      const r = await relay().runOnce();
-      expect(r.ok && r.value).toMatchObject({ retried: 1, delivered: 0 });
+      // على مُشغِّلٍ بطيءٍ (CI) قد تسقطُ المحاولةُ الأولى في جهةِ العميلِ قبلَ أن تبلغَ Core (مقبسُ keep-alive
+      // قديم — الملاحظةُ في EVENTS §3.3). تلك إعادةٌ عاديّة وليست موضوعَ هذا الاختبار؛ نعيدُ حتّى يستلمَ Core
+      // الطلبَ أوّلَ مرّة (حدٌّ أقصى 3)، ثمّ نتحقّقُ من عدمِ التكرارِ بدقّة.
+      let attempts = 0;
+      while (!nthOf.has(a.event_id) && attempts < 3) {
+        if (attempts > 0) clock += backoffMs(attempts);
+        const r = await relay().runOnce();
+        attempts += 1;
+        expect(r.ok && r.value).toMatchObject({ retried: 1, delivered: 0 });
+      }
+      expect(nthOf.get(a.event_id)).toBe(1);
       expect(coreHeld).toEqual([a.event_id]); // Core يحملُه رغمَ أنّ Trust لم يعلم.
-      clock += backoffMs(1);
+      expect(await world.state(a.event_id)).toMatchObject({ outcome: "retry", published: false, attempts });
+      clock += backoffMs(attempts);
       const r2 = await relay().runOnce();
       expect(r2.ok && r2.value).toMatchObject({ delivered: 1, already_held: 1 });
       expect(await world.state(a.event_id)).toMatchObject({ outcome: "delivered", published: true });
