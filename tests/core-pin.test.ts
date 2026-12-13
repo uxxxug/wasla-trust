@@ -7,8 +7,9 @@
  */
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { CORE_PIN_TRUST_EVENT_INGRESS } from "../src/events/outbox-relay.js";
 
-const pin = JSON.parse(readFileSync(new URL("../contracts/core-pin.json", import.meta.url), "utf8")) as { core_sha: string; files: Record<string, string> };
+const pin = JSON.parse(readFileSync(new URL("../contracts/core-pin.json", import.meta.url), "utf8")) as { core_sha: string; capabilities: { trust_event_ingress: boolean }; files: Record<string, string> };
 const ci = readFileSync(new URL("../.github/workflows/ci.yml", import.meta.url), "utf8");
 
 describe("Core contract pin", () => {
@@ -28,5 +29,11 @@ describe("Core contract pin", () => {
       "contracts/openapi/core-v1.yaml",
     ]);
     for (const digest of Object.values(pin.files)) expect(digest).toMatch(/^sha256:[0-9a-f]{64}$/);
+  });
+
+  it("declares whether the pinned Core admits trust.* events, mirrored by the relay gate", () => {
+    expect(Object.keys(pin.capabilities)).toEqual(["trust_event_ingress"]);
+    expect(typeof pin.capabilities.trust_event_ingress).toBe("boolean");
+    expect(CORE_PIN_TRUST_EVENT_INGRESS).toBe(pin.capabilities.trust_event_ingress);
   });
 });

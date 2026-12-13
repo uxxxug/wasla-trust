@@ -1,6 +1,9 @@
 {
-  "$comment": "Core contract fingerprint for Trust (TR-10). core_sha must equal WASLA_CORE_SHA in .github/workflows/ci.yml; each digest is sha256 of the file at core_sha. Not a vendored copy (Core X3b would require registry declaration): the core-live job checks these digests against the real Core checkout. Bump with the pin.",
+  "$comment": "Core contract fingerprint for Trust (TR-10). core_sha must equal WASLA_CORE_SHA in .github/workflows/ci.yml; each digest is sha256 of the file at core_sha. Not a vendored copy (Core X3b would require registry declaration): the core-live job checks these digests against the real Core checkout. Bump with the pin. capabilities.trust_event_ingress mirrors CORE_PIN_TRUST_EVENT_INGRESS in src/events/outbox-relay.ts: true only once the pinned Core envelope admits producer wasla-trust and the trust. prefix; the outbox relay refuses to start while it is false.",
   "core_sha": "e86dcbf9b01acc63a790525de274abc0895c28ac",
+  "capabilities": {
+    "trust_event_ingress": false
+  },
   "files": {
     "contracts/openapi/core-v1.yaml": "sha256:921158a8769176fbd232f7f9e31f06f495c4f42ddf3e01870470640add053ef3",
     "contracts/events/envelope.schema.json": "sha256:88643d1d3de1b1c242d440088590574e95d1e59bb7fa4031944abb7bac43076f",

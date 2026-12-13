@@ -13,7 +13,7 @@ import { ACCOUNT_LINK_REQUIRED, ACCOUNT_LINK_RESULT_REQUIRED, REVIEW_CASE_REQUIR
 
 const DIR = process.env.CORE_LIVE_DIR;
 const REQUIRED = process.env.TRUST_REQUIRE_CORE_LIVE === "1";
-const pin = JSON.parse(readFileSync(new URL("../../contracts/core-pin.json", import.meta.url), "utf8")) as { core_sha: string; files: Record<string, string> };
+const pin = JSON.parse(readFileSync(new URL("../../contracts/core-pin.json", import.meta.url), "utf8")) as { core_sha: string; capabilities: { trust_event_ingress: boolean }; files: Record<string, string> };
 
 it("CORE_LIVE_DIR is set when the job requires real Core", () => {
   if (REQUIRED) expect(DIR, "TRUST_REQUIRE_CORE_LIVE=1 without CORE_LIVE_DIR").toBeTruthy();
@@ -58,5 +58,14 @@ describe.skipIf(!DIR)("Core contract pin against the real Core checkout", () => 
     expect(enumOf(review, "status")).toEqual([...CORE_REVIEW_STATUSES]);
     expect(enumOf(review, "conflict_kind")).toEqual([...CORE_CONFLICT_KINDS]);
     expect(enumOf(review, "system")).toContain("wasla-trust");
+  });
+
+  it("capabilities.trust_event_ingress is true exactly when the pinned Core envelope admits wasla-trust and trust.*", () => {
+    const envelope = JSON.parse(readFileSync(join(DIR!, "contracts/events/envelope.schema.json"), "utf8")) as {
+      properties: { producer: { enum: string[] }; event_type: { pattern: string } };
+    };
+    const admits =
+      envelope.properties.producer.enum.includes("wasla-trust") && new RegExp(envelope.properties.event_type.pattern).test("trust.verification.changed");
+    expect(pin.capabilities.trust_event_ingress).toBe(admits);
   });
 });
