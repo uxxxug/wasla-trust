@@ -60,6 +60,15 @@
 اختبار، لأنَّ الصادرَ لا يُفرَّغ) أمامَ Core وهميٍّ عبرَ HTTP حقيقيّ: التسليمُ والختم، الترتيبُ لكلِّ حسابٍ ورأسُ السلسلة،
 التأجيلُ الأسّيّ وسقفُه، `400` نهائيّ، `401/403` يوقفُ الدور، `202` بلا صدى، الرفضُ المحلّيّ، انقطاعُ Core، حدُّ الدور،
 والقفل. `tests/pg/outbox-delivery.test.ts`: مشغّلاتُ `0008` وأمرُ `ops:outbox-relay` ورموزُ خروجِه.
+**تشغيلُ الناقل (2026-12-13، EVENTS §3.3):** `tests/conformance/outbox-ops.test.ts` (الذاكرةُ وPostgreSQL): الحالةُ والحكم،
+وإعادةُ الميّتِ بميزانيّةٍ جديدةٍ وموتُه ثانيةً، ورفضُ ما ليسَ ميّتاً أو له طلبٌ معلَّق. `tests/pg/outbox-requeue.test.ts`:
+مشغّلاتُ `0009`، وأوامرُ `ops:outbox-status`/`ops:outbox-requeue` ورموزُ خروجِها، و`ops:outbox-relay --loop` فعلاً بمنفذِ
+الصحّة (`/healthz`، `/status`، 404) والإيقافِ بالإشارة. `tests/outbox-worker.test.ts`: الفاصل، وعدمُ الانتظارِ بعدَ دورٍ ممتلئ،
+وتضاعفُ الانتظارِ وسقفُه، واحترامُ حدودِ التراجع. `tests/core-live/outbox-relay-e2e.test.ts` (وظيفةُ «Verify against real
+Core»): انتقالٌ حقيقيٌّ على PostgreSQL (مخطّطٌ مؤقّتٌ في `CORE_LIVE_TRUST_DATABASE_URL`) حتّى صفِّ `inbound_event` في قاعدةِ
+Core، وعدمُ التكرار، وانقطاعُ Core عبرَ وكيلِ TCP يملكُه الاختبارُ ثمَّ التسليمُ بعدَ العودة. أُفسِدَت كلُّ قاعدةٍ مرّةً فسقطَ
+اختبارُها: إسقاطُ شرطِ الإعادةِ من استعلامِ المستحقّ (2)، وشرطِ الزمنِ من المشغّل (3)، وتضاعفِ الانتظار (1)، وربطِ حدودِ
+التراجع (e2e).
 `tests/outbox-relay-config.test.ts`: الإغلاقُ الافتراضيّ والتصنيف. `tests/core-pin.test.ts` يفرضُ تطابقَ
 `capabilities.trust_event_ingress` مع `CORE_PIN_TRUST_EVENT_INGRESS`، و`tests/core-live/contract-pin.test.ts` تطابقَها مع ظرفِ
 Core المسحوب، و`tests/core-live/events-ingress.test.ts` رفضَ Core الحقيقيِّ لمغلّفِ Trust ما دامت `false`. فحصُ الطفرة:

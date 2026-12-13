@@ -78,7 +78,10 @@ describe.skipIf(!DATABASE_URL)("trust_outbox_delivery integrity and the ops comm
     await rejects("update trust_outbox_delivery set attempts = 2, dead_at = null, next_attempt_at = now(), last_outcome = 'retry' where event_id = $1::uuid", [dead.event_id], /dead event is final/);
     await rejects("update trust_outbox_delivery set attempts = 2, last_outcome = 'retry', next_attempt_at = now() where event_id = $1::uuid", [done.event_id], /delivered event is final/);
     await rejects("delete from trust_outbox_delivery where event_id = $1::uuid", [live.event_id], /never deleted/);
-    await rejects("truncate trust_outbox_delivery", [], /append-only/);
+    // منذ `0009` يُرفَضُ `truncate` البسيطُ أوّلاً بالمفتاحِ الأجنبيِّ من `trust_outbox_requeue`؛ و`cascade` يتجاوزُه
+    // فيبلغُ المشغّلَ نفسَه (كما في `trust_outbox`، `tests/pg/contact-integrity.test.ts`).
+    await rejects("truncate trust_outbox_delivery", [], /foreign key/);
+    await rejects("truncate trust_outbox_delivery cascade", [], /append-only/);
     // قيودُ الشكل: الميّتُ بلا موعد، والحيُّ غيرُ المسلَّمِ له موعد، والمسلَّمُ بلا موعدٍ ولا موت.
     await rejects(ins, [randomUUID(), AT, null, "retry", 503, null], /check|foreign key/i);
     const other = ev();

@@ -1,0 +1,16 @@
+# فحصُ حالةِ الصادر (`src/ops/outbox-status.ts`): 0 ok · 4 degraded · 5 failing · 1 القاعدة. المؤقّتُ في trust-outbox-status.timer.
+[Unit]
+Description=WASLA Trust outbox status check
+
+[Service]
+Type=oneshot
+User=wasla-trust
+WorkingDirectory=/opt/wasla-trust
+EnvironmentFile=/etc/wasla-trust/outbox-relay.env
+ExecStart=/usr/bin/node dist/ops/outbox-status.js
+# degraded (4) ليسَ فشلاً للوحدة؛ failing (5) والقاعدة (1) فشلٌ يراه المراقبُ (OnFailure= أو systemctl --failed).
+SuccessExitStatus=4
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true

@@ -30,6 +30,7 @@
 | `trust_core_link` | Trust | Core (TR-10، `POST /v1/account-links`) | حالةُ الربطِ في Core لكلِّ حساب: `linked`/`conflict`، `account_link_id` أو `review_case_id`، ونسخةُ آخرِ قراءةٍ للقضيّة (`last_case`) وزمنُها — **بلا معرّفِ هويّةٍ من Core** |
 | `trust_outbox` | Trust | النظام (TR-10) | **صندوقُ الصادر**: `event_id`، `event_type`، `version`، `entity_id`، `occurred_at`، `envelope` (jsonb)، `published_at`، و`seq` (هويّةٌ مولَّدة، منذ `0008`) |
 | `trust_outbox_delivery` | Trust | النظام (ناقلُ الصادر، `0008`) | حالةُ تسليمِ كلِّ حدثٍ جرّبَه الناقل: `attempts`، `last_attempt_at`، `next_attempt_at`، `last_outcome` (`retry`/`refused`/`rejected`/`delivered`)، `last_status` (رمزُ HTTP فقط، لا جسم)، `dead_at` |
+| `trust_outbox_requeue` | Trust | المشغّل (`ops:outbox-requeue`، `0009`) | سجلٌّ إلحاقيٌّ لإعادةِ جدولةِ حدثٍ ميّت: `event_id`، `requested_at`، `actor`، `reason`، `attempts_at_requeue`، `dead_at_requeue` |
 | `trust_schema_migrations` | Trust | `scripts/db-migrate.mjs` | رقمُ الهجرةِ واسمُها وبصمتُها `sha256`؛ تعديلُ هجرةٍ مطبَّقةٍ يُرفَض |
 
 ## ٢. أعمدةٌ موروثةٌ من Move أُزيلَت (H-3، TR-2)
@@ -115,6 +116,20 @@ Core وحدَه، لا عبرَ هذا العمود.
   بالضبط؛ الزمنُ لا يرجع؛ الميّتُ والمسلَّمُ نهائيّان. ولا `truncate`.
 - مختبَرٌ في `tests/pg/outbox-delivery.test.ts` و`tests/pg/schema.test.ts` و`tests/conformance/outbox-relay.test.ts`.
 - لا تراجعَ آليّ: `drop table trust_outbox_delivery` يُسقطُ سجلَّ المحاولات، و`alter table trust_outbox drop column seq`.
+
+### ١.٧ `0009_outbox_requeue.sql` (إعادةُ جدولةِ الميّت، 2026-12-13)
+
+- `trust_outbox_requeue` (مفتاحُه `event_id` أجنبيٌّ إلى `trust_outbox_delivery`): إلحاقيٌّ (لا تعديلَ ولا حذفَ ولا
+  `truncate`). مشغّلُ `trust_outbox_requeue_admit` لا يقبلُ الإدراجَ إلّا لصفِّ تسليمٍ **ميّتٍ الآن**، بـ`requested_at` بعدَ
+  `dead_at`، و`attempts_at_requeue`/`dead_at_requeue` مطابقَين لصفِّ التسليم، ولا طلبَ معلَّقٌ (أحدثُ من الموت). السبب 8–2000
+  حرفٍ والمشغّلُ 1–200.
+- `trust_outbox_delivery_guard` يُعادُ تعريفُه باستثناءٍ واحد: الميّتُ يقبلُ تحديثاً إن وُجِدَ طلبُ إعادةٍ أحدثُ من موتِه
+  وأقدمُ من المحاولة. بعدَها يعيشُ أو يموتُ ثانيةً (`dead_at` أحدث ⇒ نهائيٌّ حتّى طلبٍ جديد). المسلَّمُ نهائيٌّ بلا استثناء،
+  و`attempts` لا يُصفَّرُ أبداً (ميزانيّةُ الناقلِ تُحسَبُ من `attempts_at_requeue`).
+- منذ `0009` يُرفَضُ `truncate trust_outbox_delivery` البسيطُ أوّلاً بالمفتاحِ الأجنبيّ، و`cascade` يبلغُ المشغّل.
+- مختبَرٌ في `tests/pg/outbox-requeue.test.ts` و`tests/pg/outbox-delivery.test.ts` و`tests/pg/schema.test.ts`
+  و`tests/conformance/outbox-ops.test.ts`.
+- لا تراجعَ آليّ: `drop table trust_outbox_requeue` يُسقطُ سجلَّ القرارات، ويُعادُ تعريفُ مشغّلِ `0008` يدويّاً.
 
 ## ٣. مخزنُ PostgreSQL
 
