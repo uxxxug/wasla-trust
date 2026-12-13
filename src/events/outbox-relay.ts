@@ -56,7 +56,7 @@ export interface PendingEvent {
   readonly event_type: string;
   readonly entity_id: string;
   readonly envelope: unknown;
-  /** محاولاتٌ سابقة. */
+  /** محاولاتٌ سابقةٌ **منذ آخرِ إعادةِ جدولة** (`trust_outbox_requeue`، هجرةُ `0009`) — ميزانيّةُ `maxAttempts` تُحسَبُ منها. */
   readonly attempts: number;
 }
 
@@ -165,9 +165,10 @@ export function localEnvelopeProblem(event: PendingEvent): RejectReason | null {
   return null;
 }
 
-export function backoffMs(attempts: number): number {
-  const exp = RELAY_LIMITS.baseBackoffMs * 2 ** Math.max(0, attempts - 1);
-  return Math.min(exp, RELAY_LIMITS.maxBackoffMs);
+/** `limits` تُحترَم (حتّى `0009` كانت تُهمَلُ وتُستعمَلُ `RELAY_LIMITS` دائماً، فكانَ `baseBackoffMs`/`maxBackoffMs` إعداداً ميّتاً). */
+export function backoffMs(attempts: number, limits: Pick<RelayLimits, "baseBackoffMs" | "maxBackoffMs"> = RELAY_LIMITS): number {
+  const exp = limits.baseBackoffMs * 2 ** Math.max(0, attempts - 1);
+  return Math.min(exp, limits.maxBackoffMs);
 }
 
 // ── الدور ────────────────────────────────────────────────────────────────────
@@ -227,7 +228,7 @@ export function createOutboxRelay(options: {
               at,
               outcome: outcome.kind,
               status: outcome.status,
-              next_attempt_at: dead ? null : new Date(at.getTime() + backoffMs(attempts)),
+              next_attempt_at: dead ? null : new Date(at.getTime() + backoffMs(attempts, limits)),
               dead,
             });
             if (dead) counts.dead += 1;
@@ -307,13 +308,37 @@ export interface MemoryDelivery {
   dead_at: string | null;
 }
 
+/** صفٌّ في سجلِّ إعادةِ الجدولةِ الإلحاقيّ (مرآةُ `trust_outbox_requeue`). */
+export interface MemoryRequeue {
+  readonly event_id: string;
+  readonly requested_at: string;
+  readonly actor: string;
+  readonly reason: string;
+  readonly attempts_at_requeue: number;
+  readonly dead_at_requeue: string;
+}
+
+/** أحدثُ طلبِ إعادةٍ للحدث، أو `undefined`. */
+export function latestRequeue(requeues: readonly MemoryRequeue[], eventId: string): MemoryRequeue | undefined {
+  let latest: MemoryRequeue | undefined;
+  for (const r of requeues) if (r.event_id === eventId && (latest === undefined || Date.parse(r.requested_at) > Date.parse(latest.requested_at))) latest = r;
+  return latest;
+}
+
+/** حدثٌ ميّتٌ له طلبُ إعادةٍ أحدثُ من موتِه (فهو مستحقٌّ الآن). */
+export function isRequeued(d: MemoryDelivery | undefined, rq: MemoryRequeue | undefined): boolean {
+  return d !== undefined && d.dead_at !== null && rq !== undefined && Date.parse(rq.requested_at) > Date.parse(d.dead_at);
+}
+
 export function createMemoryOutboxRelayStore(): OutboxRelayStore & {
   readonly rows: MemoryOutboxRow[];
   readonly deliveries: Map<string, MemoryDelivery>;
+  readonly requeues: MemoryRequeue[];
   append(event: { event_id: string; event_type: string; entity_id: string; envelope: unknown }): void;
 } {
   const rows: MemoryOutboxRow[] = [];
   const deliveries = new Map<string, MemoryDelivery>();
+  const requeues: MemoryRequeue[] = [];
   let locked = false;
   const session: RelaySession = {
     async due(at, limit) {
@@ -324,15 +349,31 @@ export function createMemoryOutboxRelayStore(): OutboxRelayStore & {
         if (blocked.has(r.entity_id)) continue;
         blocked.add(r.entity_id);
         const d = deliveries.get(r.event_id);
-        const isDue = d === undefined || (d.dead_at === null && d.next_attempt_at !== null && Date.parse(d.next_attempt_at) <= at.getTime());
-        if (isDue) out.push({ seq: r.seq, event_id: r.event_id, event_type: r.event_type, entity_id: r.entity_id, envelope: JSON.parse(JSON.stringify(r.envelope)), attempts: d?.attempts ?? 0 });
+        const rq = latestRequeue(requeues, r.event_id);
+        const isDue =
+          d === undefined || (d.dead_at === null && d.next_attempt_at !== null && Date.parse(d.next_attempt_at) <= at.getTime()) || isRequeued(d, rq);
+        if (isDue)
+          out.push({
+            seq: r.seq,
+            event_id: r.event_id,
+            event_type: r.event_type,
+            entity_id: r.entity_id,
+            envelope: JSON.parse(JSON.stringify(r.envelope)),
+            attempts: (d?.attempts ?? 0) - (rq?.attempts_at_requeue ?? 0),
+          });
         if (out.length >= limit) break;
       }
       return out;
     },
     async record(record) {
       const prev = deliveries.get(record.event_id);
-      if (prev !== undefined && (prev.dead_at !== null || prev.last_outcome === "delivered")) throw new Error("final delivery");
+      if (prev !== undefined && prev.last_outcome === "delivered") throw new Error("final delivery");
+      if (prev !== undefined && prev.dead_at !== null) {
+        // مرآةُ مشغّلِ `0009`: الميّتُ يقبلُ محاولةً واحدةً بعدَ طلبِ إعادةٍ أحدثَ من موتِه، وبزمنٍ بعدَ الطلب.
+        const rq = latestRequeue(requeues, record.event_id);
+        if (!isRequeued(prev, rq) || record.at.getTime() <= Date.parse(rq!.requested_at)) throw new Error("final dead");
+      }
+      if (prev !== undefined && record.at.getTime() < Date.parse(prev.last_attempt_at)) throw new Error("time moves forward");
       deliveries.set(record.event_id, {
         attempts: (prev?.attempts ?? 0) + 1,
         last_attempt_at: record.at.toISOString(),
@@ -350,6 +391,7 @@ export function createMemoryOutboxRelayStore(): OutboxRelayStore & {
   return {
     rows,
     deliveries,
+    requeues,
     append(event) {
       rows.push({ seq: rows.length + 1, ...event, envelope: JSON.parse(JSON.stringify(event.envelope)), published_at: null });
     },

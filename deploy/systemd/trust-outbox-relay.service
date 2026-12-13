@@ -1,0 +1,29 @@
+# ناقلُ صادرِ Trust عاملاً مستمرّاً (`src/ops/outbox-relay.ts --loop`). مثالٌ للتكييف، لا نشرَ معتمَداً — README.md هنا.
+[Unit]
+Description=WASLA Trust outbox relay (trust_outbox -> CORE POST /v1/events)
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=wasla-trust
+WorkingDirectory=/opt/wasla-trust
+# DATABASE_URL, TRUST_OUTBOX_RELAY=on, TRUST_CORE_EVENTS_URL (https), TRUST_CORE_SERVICE_TOKEN,
+# TRUST_OUTBOX_RELAY_INTERVAL_MS, TRUST_OUTBOX_RELAY_HEALTH_PORT — ملفٌّ يملكُه root بصلاحيّة 0600؛ لا أسرارَ هنا.
+EnvironmentFile=/etc/wasla-trust/outbox-relay.env
+Environment=NODE_ENV=production
+ExecStart=/usr/bin/node dist/ops/outbox-relay.js --loop
+# SIGTERM يُنهي الدورَ الجاريَ ثمَّ يخرجُ بـ0.
+KillSignal=SIGTERM
+TimeoutStopSec=30
+# 2 = إعدادٌ مرفوض: لا إعادةَ تشغيلٍ على إعدادٍ خاطئ.
+Restart=on-failure
+RestartPreventExitStatus=2
+RestartSec=10
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

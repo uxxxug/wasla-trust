@@ -195,7 +195,7 @@ review_owner:"wasla-core", read_only:true, grants_permissions:false}` — بلا
 
 ## ٦.٢ نداءُ Trust الصادرُ إلى Core: `POST /v1/events` (ناقلُ الصادر، 2026-12-13)
 
-لا مسارَ جديداً في Trust. ناقلُ الصادرِ (`npm run ops:outbox-relay`) **عميلٌ** لعقدِ Core
+لا مسارَ جديداً في Trust (منفذُ صحّةِ العاملِ `127.0.0.1` فقط، EVENTS §3.3، ليسَ جزءاً من API). ناقلُ الصادرِ (`npm run ops:outbox-relay`) **عميلٌ** لعقدِ Core
 (`contracts/openapi/core-v1.yaml`، `POST /v1/events`): يرسلُ ظرفَ `trust.verification.changed` v1 كما في
 `contracts/events/trust.verification.changed.v1.schema.json` مع `Authorization: Bearer <TRUST_CORE_SERVICE_TOKEN>`
 و`x-correlation-id`، وينتظرُ `202 {event_id, accepted, first_delivery}`. `contracts/core-pin.json` يحملُ منذ الآن
