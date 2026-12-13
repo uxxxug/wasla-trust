@@ -1156,7 +1156,7 @@ export function createPgTrustStore(pool: PgPool, options: PgTrustStoreOptions = 
         const { rows } = await c.query<{ count: number }>(
           `select count(*)::int as count from trust_auth_attempt
             where scope = $1 and key_hash = $2 and created_at >= $3::timestamptz
-              and ($4::text is null or result = $4::text)`,
+              and (case when $4::text is null then result <> 'blocked' else result = $4::text end)`,
           [scope, keyHash, since, countResult ?? null],
         );
         const blocked = (rows[0]?.count ?? 0) >= limit;
