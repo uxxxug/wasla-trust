@@ -1,7 +1,8 @@
-node_modules/
+# بلا شرطةٍ ختاميّة: `node_modules/` يطابقُ المجلّدَ وحدَه، فرابطٌ رمزيٌّ بالاسمِ نفسِه أُودِعَ في #80.
+node_modules
 dist/
 *.log
 .env
-.core-live/
-test-results/
+.core-live
+test-results
 playwright-report/

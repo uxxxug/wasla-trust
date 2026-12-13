@@ -3,7 +3,7 @@
 # bearer-verification suite (tests/core-live/real-core.test.ts).
 #
 # Brings up, with throw-away credentials minted here and nowhere else:
-#   1. CORE's own PostgreSQL database (`trust_core_live`) migrated by CORE's runner;
+#   1. CORE's own PostgreSQL database (`trust_core_live`, or $CORE_LIVE_DB_PREFIX) migrated by CORE's runner;
 #   2. an organization, one operator credential (`platform_admin`, holds
 #      `session.issue`) and one `service` credential, minted by CORE's own
 #      bootstrap commands — no token exists before this script runs;
@@ -34,6 +34,14 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 WORK="${CORE_LIVE_WORK:-$ROOT/.core-live}"
 CORE_PORT="${CORE_LIVE_PORT:-18090}"
+# Database names. Overridable so a shared PostgreSQL (a developer box running
+# several suites) never has one run drop another's databases; CI keeps the default.
+DB_PREFIX="${CORE_LIVE_DB_PREFIX:-trust_core_live}"
+case "$DB_PREFIX" in
+  *[!a-z0-9_]*|"") echo "core-live: CORE_LIVE_DB_PREFIX must match [a-z0-9_]+" >&2; exit 2 ;;
+esac
+CORE_DB_NAME="$DB_PREFIX"
+TRUST_DB_NAME="${DB_PREFIX}_trust"
 mkdir -p "$WORK/logs"
 
 host="$(printf '%s' "$PG_ADMIN_URL" | sed -E 's#^[a-z]+://([^@]*@)?([^:/]+).*#\2#')"
@@ -45,9 +53,9 @@ esac
 log() { printf 'core-live: %s\n' "$*"; }
 psql_admin() { PGOPTIONS="-c client_min_messages=warning" psql "$PG_ADMIN_URL/postgres" -v ON_ERROR_STOP=1 -qAtc "$1"; }
 
-psql_admin "DROP DATABASE IF EXISTS trust_core_live WITH (FORCE)"
-psql_admin "CREATE DATABASE trust_core_live"
-CORE_DB="$PG_ADMIN_URL/trust_core_live"
+psql_admin "DROP DATABASE IF EXISTS $CORE_DB_NAME WITH (FORCE)"
+psql_admin "CREATE DATABASE $CORE_DB_NAME"
+CORE_DB="$PG_ADMIN_URL/$CORE_DB_NAME"
 
 log "CORE migrations ($(git -C "$CORE_DIR" rev-parse HEAD))"
 ( cd "$CORE_DIR" && DATABASE_URL="$CORE_DB" node scripts/db-migrate.mjs up ) >"$WORK/logs/core-migrate.log"
@@ -75,9 +83,9 @@ fi
 
 # ── TR-7: CORE delivers core.identity.verified to Trust over https ─────────────
 RECEIVER_PORT="${TRUST_RECEIVER_PORT:-18443}"
-psql_admin "DROP DATABASE IF EXISTS trust_core_live_trust WITH (FORCE)"
-psql_admin "CREATE DATABASE trust_core_live_trust"
-TRUST_DB="$PG_ADMIN_URL/trust_core_live_trust"
+psql_admin "DROP DATABASE IF EXISTS $TRUST_DB_NAME WITH (FORCE)"
+psql_admin "CREATE DATABASE $TRUST_DB_NAME"
+TRUST_DB="$PG_ADMIN_URL/$TRUST_DB_NAME"
 ( cd "$ROOT" && DATABASE_URL="$TRUST_DB" node scripts/db-migrate.mjs up ) >"$WORK/logs/trust-migrate.log"
 tail -n 1 "$WORK/logs/trust-migrate.log"
 
