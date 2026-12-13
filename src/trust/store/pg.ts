@@ -982,6 +982,12 @@ export function createPgTrustStore(pool: PgPool, options: PgTrustStoreOptions = 
             where account_id = $1::uuid and revoked_at is null and session_id <> $2::uuid`,
           [accountId, keepSessionId, at],
         );
+        // تغييرُ كلمةِ المرورِ يُسقِطُ كلَّ رمزِ استعادةٍ معلَّق.
+        await c.query(
+          `update trust_account_recovery_token set used_at = $2::timestamptz
+            where account_id = $1::uuid and used_at is null`,
+          [accountId, at],
+        );
         await writeAudit(c, at, audit);
         return true;
       });
@@ -1144,6 +1150,40 @@ export function createPgTrustStore(pool: PgPool, options: PgTrustStoreOptions = 
       });
       return outcome.ok ? ok(outcome.value) : err(ACCOUNT_FAILED);
     },
+    admitAttempt: async ({ scope, keyHash, since, limit, countResult, at, blockedAudit }) => {
+      // القفلُ على المفتاحِ يسلسلُ العدَّ والإدراج: طلبانِ متزامنانِ لا يريانِ العدَّ نفسَه.
+      const outcome = await tx("write", `attempt:${scope}:${keyHash}`, async (c) => {
+        const { rows } = await c.query<{ count: number }>(
+          `select count(*)::int as count from trust_auth_attempt
+            where scope = $1 and key_hash = $2 and created_at >= $3::timestamptz
+              and ($4::text is null or result = $4::text)`,
+          [scope, keyHash, since, countResult ?? null],
+        );
+        const blocked = (rows[0]?.count ?? 0) >= limit;
+        const inserted = await c.query<{ attempt_id: string }>(
+          `insert into trust_auth_attempt (scope, key_hash, account_id, result, created_at)
+           values ($1, $2, null, $3, $4::timestamptz) returning attempt_id::text`,
+          [scope, keyHash, blocked ? "blocked" : "failed", at],
+        );
+        if (blocked) {
+          await writeAudit(c, at, blockedAudit);
+          return { admitted: false as const };
+        }
+        return { admitted: true as const, attemptId: Number(inserted.rows[0]!.attempt_id) };
+      });
+      return outcome.ok ? ok(outcome.value) : err(ACCOUNT_FAILED);
+    },
+    settleAttempt: async ({ attemptId, result, accountId, at, audit }) => {
+      const outcome = await tx("write", null, async (c) => {
+        const updated = await c.query(
+          `update trust_auth_attempt set result = $2, account_id = $3::uuid where attempt_id = $1`,
+          [attemptId, result, accountId],
+        );
+        if (updated.rowCount !== 1) throw new Error("attempt not found");
+        if (audit !== null) await writeAudit(c, at, audit);
+      });
+      return outcome.ok ? ok(undefined) : err(ACCOUNT_FAILED);
+    },
     requestRecovery: async ({ token, at, audit }) => {
       const outcome = await tx("write", `recovery:${token.account_id}`, async (c) => {
         await c.query(
@@ -1165,10 +1205,18 @@ export function createPgTrustStore(pool: PgPool, options: PgTrustStoreOptions = 
         );
         const accountId = consumed.rows[0]?.account_id;
         if (accountId === undefined) return null;
-        await c.query(
+        // حسابٌ موقوفٌ لا تُغيَّرُ كلمةُ مروره برمزٍ صدرَ قبلَ إيقافه (الرمزُ يُستهلَكُ ولا يتغيّرُ شيء).
+        const updated = await c.query(
           `update trust_account set password_hash = $2, updated_at = $3::timestamptz
-            where account_id = $1::uuid`,
+            where account_id = $1::uuid and status = 'active'`,
           [accountId, passwordHash, at],
+        );
+        if (updated.rowCount !== 1) return null;
+        // كلُّ رمزِ استعادةٍ آخرَ معلَّقٍ للحسابِ يسقط: رابطٌ قديمٌ مسرَّبٌ لا يعيدُ تعيينَ كلمةِ المرورِ ثانية.
+        await c.query(
+          `update trust_account_recovery_token set used_at = $2::timestamptz
+            where account_id = $1::uuid and used_at is null`,
+          [accountId, at],
         );
         await c.query(
           `update trust_account_session set revoked_at = $2::timestamptz

@@ -210,6 +210,30 @@ export interface AccountStore {
     readonly since: Date;
     readonly result?: AttemptResult;
   }) => Promise<Result<number, AccountStoreFailure>>;
+  /**
+   * يحجزُ محاولةً **ذرّيّاً** قبلَ أيِّ تحقّق (تدقيقُ TR-8، 2026-12-13): تحتَ قفلٍ على `(scope, keyHash)`
+   * يعدُّ ما في النافذة (`countResult` أو الكلَّ)، فإن بلغَ `limit` سجّلَ `blocked` مع `blockedAudit`
+   * وأعادَ `admitted: false`؛ وإلّا أدرجَ صفَّ حجزٍ بنتيجةِ `failed` (تشاؤميّاً، فيُحتسَبُ فوراً لكلِّ
+   * طلبٍ متزامن) وأعادَ رقمَه. لا يُعدُّ ثمّ يُتحقَّقُ ثمّ يُسجَّلُ في معاملاتٍ منفصلة: ذلك سمحَ لعشرينَ
+   * تخميناً متوازياً بتجاوزِ حدِّ الخمسة.
+   */
+  readonly admitAttempt: (input: {
+    readonly scope: AttemptScope;
+    readonly keyHash: string;
+    readonly since: Date;
+    readonly limit: number;
+    readonly countResult?: AttemptResult;
+    readonly at: Date;
+    readonly blockedAudit: AuditEntryInput;
+  }) => Promise<Result<{ readonly admitted: true; readonly attemptId: number } | { readonly admitted: false }, AccountStoreFailure>>;
+  /** يثبّتُ نتيجةَ محاولةٍ محجوزة (`succeeded` تُخرِجُها من عدِّ الفشل) ويكتبُ تدقيقَها إن وُجد. */
+  readonly settleAttempt: (input: {
+    readonly attemptId: number;
+    readonly result: AttemptResult;
+    readonly accountId: string | null;
+    readonly at: Date;
+    readonly audit: AuditEntryInput | null;
+  }) => Promise<Result<void, AccountStoreFailure>>;
   readonly requestRecovery: (input: {
     readonly token: RecoveryRecord;
     readonly at: Date;
@@ -453,21 +477,19 @@ export function createAccountService(options: AccountServiceOptions): AccountSer
       if (displayName === undefined) return err("INVALID_REQUEST");
       const at = now();
       const clientKey = clientKeyOf(context);
+      let clientAttempt: number | null = null;
       if (clientKey !== null) {
-        const since = new Date(at.getTime() - ACCOUNT_LIMITS.registrationWindowMs);
-        const recent = await store.attemptCount({ scope: "register_client", keyHash: clientKey, since });
-        if (!recent.ok) return err("ACCOUNT_STORE_UNAVAILABLE");
-        if (recent.value >= ACCOUNT_LIMITS.maxRegistrationsPerClient) {
-          await store.recordAttempt({
-            scope: "register_client",
-            keyHash: clientKey,
-            accountId: null,
-            result: "blocked",
-            at,
-            audit: audit("account.registration_blocked", null, null, "rate_limited"),
-          });
-          return err("RATE_LIMITED");
-        }
+        const admitted = await store.admitAttempt({
+          scope: "register_client",
+          keyHash: clientKey,
+          since: new Date(at.getTime() - ACCOUNT_LIMITS.registrationWindowMs),
+          limit: ACCOUNT_LIMITS.maxRegistrationsPerClient,
+          at,
+          blockedAudit: audit("account.registration_blocked", null, null, "rate_limited"),
+        });
+        if (!admitted.ok) return err("ACCOUNT_STORE_UNAVAILABLE");
+        if (!admitted.value.admitted) return err("RATE_LIMITED");
+        clientAttempt = admitted.value.attemptId;
       }
       const passwordHash = await hashPassword(input.password as string);
       const account: AccountRecord = {
@@ -486,10 +508,9 @@ export function createAccountService(options: AccountServiceOptions): AccountSer
         audit: audit("account.registered", account.account_id, null, null),
       });
       if (!created.ok) return err("ACCOUNT_STORE_UNAVAILABLE");
-      if (clientKey !== null) {
-        const counted = await store.recordAttempt({
-          scope: "register_client",
-          keyHash: clientKey,
+      if (clientAttempt !== null) {
+        const counted = await store.settleAttempt({
+          attemptId: clientAttempt,
           accountId: created.value === "email_taken" ? null : account.account_id,
           result: created.value === "email_taken" ? "failed" : "succeeded",
           at,
@@ -516,34 +537,47 @@ export function createAccountService(options: AccountServiceOptions): AccountSer
       const keyHash = hashToken(email);
       const since = new Date(at.getTime() - ACCOUNT_LIMITS.loginWindowMs);
       const clientKey = clientKeyOf(context);
+      // الحجزُ قبلَ scrypt وذرّيٌّ في المخزن: كلُّ محاولةٍ متزامنةٍ تُحتسَبُ فشلاً حتّى تثبتَ نجاحَها.
+      let clientAttempt: number | null = null;
       if (clientKey !== null) {
-        const fromClient = await store.attemptCount({ scope: "login_client", keyHash: clientKey, since, result: "failed" });
-        if (!fromClient.ok) return err("ACCOUNT_STORE_UNAVAILABLE");
-        if (fromClient.value >= ACCOUNT_LIMITS.maxFailedLoginsPerClient) {
-          await store.recordAttempt({
-            scope: "login_client",
-            keyHash: clientKey,
-            accountId: null,
-            result: "blocked",
-            at,
-            audit: audit("login.blocked", null, null, "client_rate_limited"),
-          });
-          return err("RATE_LIMITED");
-        }
-      }
-      const attempts = await store.attemptCount({ scope: "login", keyHash, since, result: "failed" });
-      if (!attempts.ok) return err("ACCOUNT_STORE_UNAVAILABLE");
-      if (attempts.value >= ACCOUNT_LIMITS.maxFailedLogins) {
-        await store.recordAttempt({
-          scope: "login",
-          keyHash,
-          accountId: null,
-          result: "blocked",
+        const admitted = await store.admitAttempt({
+          scope: "login_client",
+          keyHash: clientKey,
+          since,
+          limit: ACCOUNT_LIMITS.maxFailedLoginsPerClient,
+          countResult: "failed",
           at,
-          audit: audit("login.blocked", null, null, "rate_limited"),
+          blockedAudit: audit("login.blocked", null, null, "client_rate_limited"),
         });
+        if (!admitted.ok) return err("ACCOUNT_STORE_UNAVAILABLE");
+        if (!admitted.value.admitted) return err("RATE_LIMITED");
+        clientAttempt = admitted.value.attemptId;
+      }
+      const settleClient = async (result: AttemptResult, auditEntry: AuditEntryInput | null): Promise<boolean> => {
+        if (clientAttempt === null) return true;
+        const settled = await store.settleAttempt({ attemptId: clientAttempt, result, accountId: null, at, audit: auditEntry });
+        return settled.ok;
+      };
+      const admitted = await store.admitAttempt({
+        scope: "login",
+        keyHash,
+        since,
+        limit: ACCOUNT_LIMITS.maxFailedLogins,
+        countResult: "failed",
+        at,
+        blockedAudit: audit("login.blocked", null, null, "rate_limited"),
+      });
+      if (!admitted.ok) return err("ACCOUNT_STORE_UNAVAILABLE");
+      if (!admitted.value.admitted) {
+        // لم تُجرَّبْ كلمةُ مرور: لا تُحتسَبُ فشلاً على العميل.
+        if (!(await settleClient("blocked", null))) return err("ACCOUNT_STORE_UNAVAILABLE");
         return err("RATE_LIMITED");
       }
+      const emailAttempt = admitted.value.attemptId;
+      const settleEmail = async (result: AttemptResult, accountId: string | null, auditEntry: AuditEntryInput): Promise<boolean> => {
+        const settled = await store.settleAttempt({ attemptId: emailAttempt, result, accountId, at, audit: auditEntry });
+        return settled.ok;
+      };
 
       const found = await store.accountByEmail(email);
       if (!found.ok) return err("ACCOUNT_STORE_UNAVAILABLE");
@@ -553,45 +587,28 @@ export function createAccountService(options: AccountServiceOptions): AccountSer
         account === null ? DUMMY_HASH : account.password_hash,
       );
       if (account === null || !matches) {
-        if (clientKey !== null) {
-          await store.recordAttempt({
-            scope: "login_client",
-            keyHash: clientKey,
-            accountId: null,
-            result: "failed",
-            at,
-            audit: audit("login.client_failed", null, null, null),
-          });
-        }
-        await store.recordAttempt({
-          scope: "login",
-          keyHash,
-          accountId: account?.account_id ?? null,
-          result: "failed",
-          at,
-          audit: audit("login.failed", account?.account_id ?? null, null, "invalid_credentials"),
-        });
+        const clientSettled = await settleClient("failed", audit("login.client_failed", null, null, null));
+        const emailSettled = await settleEmail(
+          "failed",
+          account?.account_id ?? null,
+          audit("login.failed", account?.account_id ?? null, null, "invalid_credentials"),
+        );
+        if (!clientSettled || !emailSettled) return err("ACCOUNT_STORE_UNAVAILABLE");
         return err("INVALID_CREDENTIALS");
       }
       if (account.status !== "active") {
-        await store.recordAttempt({
-          scope: "login",
-          keyHash,
-          accountId: account.account_id,
-          result: "blocked",
-          at,
-          audit: audit("login.blocked", account.account_id, null, "account_suspended"),
-        });
+        const clientSettled = await settleClient("blocked", null);
+        const emailSettled = await settleEmail(
+          "blocked",
+          account.account_id,
+          audit("login.blocked", account.account_id, null, "account_suspended"),
+        );
+        if (!clientSettled || !emailSettled) return err("ACCOUNT_STORE_UNAVAILABLE");
         return err("ACCOUNT_SUSPENDED");
       }
-      await store.recordAttempt({
-        scope: "login",
-        keyHash,
-        accountId: account.account_id,
-        result: "succeeded",
-        at,
-        audit: audit("login.succeeded", account.account_id, null, null),
-      });
+      const clientSettled = await settleClient("succeeded", null);
+      const emailSettled = await settleEmail("succeeded", account.account_id, audit("login.succeeded", account.account_id, null, null));
+      if (!clientSettled || !emailSettled) return err("ACCOUNT_STORE_UNAVAILABLE");
       return issue(account, at, "session.issued");
     },
 
@@ -627,33 +644,29 @@ export function createAccountService(options: AccountServiceOptions): AccountSer
       const at = now();
       const keyHash = hashToken(email);
       const since = new Date(at.getTime() - ACCOUNT_LIMITS.recoveryWindowMs);
-      const recent = await store.attemptCount({ scope: "recovery", keyHash, since });
-      if (!recent.ok) return err("ACCOUNT_STORE_UNAVAILABLE");
 
       const found = await store.accountByEmail(email);
       if (!found.ok) return err("ACCOUNT_STORE_UNAVAILABLE");
       const account = found.value;
 
-      if (recent.value >= ACCOUNT_LIMITS.maxRecoveryRequests) {
-        await store.recordAttempt({
-          scope: "recovery",
-          keyHash,
-          accountId: account?.account_id ?? null,
-          result: "blocked",
-          at,
-          audit: audit("recovery.throttled", account?.account_id ?? null, null, "rate_limited"),
-        });
-        return ok(undefined);
-      }
-
-      await store.recordAttempt({
+      const admitted = await store.admitAttempt({
         scope: "recovery",
         keyHash,
+        since,
+        limit: ACCOUNT_LIMITS.maxRecoveryRequests,
+        at,
+        blockedAudit: audit("recovery.throttled", account?.account_id ?? null, null, "rate_limited"),
+      });
+      if (!admitted.ok) return err("ACCOUNT_STORE_UNAVAILABLE");
+      if (!admitted.value.admitted) return ok(undefined);
+      const settled = await store.settleAttempt({
+        attemptId: admitted.value.attemptId,
         accountId: account?.account_id ?? null,
         result: account === null ? "failed" : "succeeded",
         at,
         audit: audit("recovery.requested", account?.account_id ?? null, null, null),
       });
+      if (!settled.ok) return err("ACCOUNT_STORE_UNAVAILABLE");
       if (account === null || account.status !== "active") return ok(undefined);
 
       const token = newToken();
@@ -744,20 +757,36 @@ export function createAccountService(options: AccountServiceOptions): AccountSer
       // كلمةُ المرورِ الحاليّةُ تُخمَّنُ هنا أيضاً: الفشلُ يُحتسَبُ في حدِّ البريدِ نفسِه الذي يحكمُ الدخول.
       const keyHash = hashToken(account.email);
       const since = new Date(at.getTime() - ACCOUNT_LIMITS.loginWindowMs);
-      const attempts = await store.attemptCount({ scope: "login", keyHash, since, result: "failed" });
-      if (!attempts.ok) return err("ACCOUNT_STORE_UNAVAILABLE");
-      if (attempts.value >= ACCOUNT_LIMITS.maxFailedLogins) return err("RATE_LIMITED");
+      const admitted = await store.admitAttempt({
+        scope: "login",
+        keyHash,
+        since,
+        limit: ACCOUNT_LIMITS.maxFailedLogins,
+        countResult: "failed",
+        at,
+        blockedAudit: audit("account.password_change_blocked", account.account_id, account.account_id, "rate_limited"),
+      });
+      if (!admitted.ok) return err("ACCOUNT_STORE_UNAVAILABLE");
+      if (!admitted.value.admitted) return err("RATE_LIMITED");
       if (!(await verifyPassword(input.current_password, account.password_hash))) {
-        await store.recordAttempt({
-          scope: "login",
-          keyHash,
+        const settled = await store.settleAttempt({
+          attemptId: admitted.value.attemptId,
           accountId: account.account_id,
           result: "failed",
           at,
           audit: audit("account.password_change_failed", account.account_id, account.account_id, "invalid_current_password"),
         });
+        if (!settled.ok) return err("ACCOUNT_STORE_UNAVAILABLE");
         return err("CURRENT_PASSWORD_INVALID");
       }
+      const verified = await store.settleAttempt({
+        attemptId: admitted.value.attemptId,
+        accountId: account.account_id,
+        result: "succeeded",
+        at,
+        audit: null,
+      });
+      if (!verified.ok) return err("ACCOUNT_STORE_UNAVAILABLE");
       const passwordHash = await hashPassword(input.new_password as string);
       const changed = await store.changePassword({
         accountId: account.account_id,
