@@ -109,4 +109,50 @@ describe.skipIf(!DATABASE_URL)("admin outbox status over HTTP [postgres]", () =>
     expect(after.body.status).toMatchObject({ dead: 0, requeued: 1 });
     expect(after.body.health.health).not.toBe("failing");
   });
+
+  it("exposes only allow-listed counts and times, and no method under the prefix mutates the outbox", async () => {
+    const admin = await token("pg-admin-2@example.com", "admin");
+    const c = scratch.client;
+    const snapshot = async () =>
+      JSON.stringify([
+        (await c.query("select event_id, published_at from trust_outbox order by seq")).rows,
+        (await c.query("select * from trust_outbox_delivery order by event_id")).rows,
+        (await c.query("select * from trust_outbox_requeue order by id")).rows,
+      ]);
+    const before = await snapshot();
+    const res = await get(admin);
+    expect(res.status).toBe(200);
+    expect(Object.keys(res.body).sort()).toEqual(["health", "status"]);
+    expect(Object.keys(res.body.status).sort()).toEqual(
+      [
+        "blocked_behind_dead",
+        "dead",
+        "due",
+        "last_attempt_at",
+        "last_delivered_at",
+        "oldest_pending_at",
+        "pending",
+        "refused",
+        "requeued",
+        "retrying",
+      ].sort(),
+    );
+    expect(Object.keys(res.body.health).sort()).toEqual(["health", "oldest_pending_age_ms", "reasons"]);
+    // لا ظرفَ ولا معرّفاتٍ ولا مشغّلَ ولا سببَ إعادة (المكتوبُ في الاختبارِ السابق) في الجواب.
+    const text = JSON.stringify(res.body);
+    for (const leak of ["ops:test", "fixed upstream schema", "envelope", "payload", "account_id", "case_id", "event_id", "signature"]) {
+      expect(text).not.toContain(leak);
+    }
+    for (const method of ["POST", "PUT", "PATCH", "DELETE"]) {
+      for (const path of ["/v1/admin/outbox/status", "/v1/admin/outbox/requeue"]) {
+        const r = await fetch(`${base}${path}`, {
+          method,
+          headers: { authorization: `Bearer ${admin}`, "content-type": "application/json" },
+          body: JSON.stringify({ event_id: randomUUID(), actor: "x", reason: "attempted over http" }),
+        });
+        expect(r.status, `${method} ${path}`).toBe(404);
+      }
+    }
+    expect(await snapshot()).toBe(before);
+  });
 });
