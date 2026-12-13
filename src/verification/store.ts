@@ -63,14 +63,19 @@ export interface VerificationStore {
     readonly log: DecisionEntryInput;
   }): Promise<Result<"inserted" | "live_case_exists", VerificationStoreFailure>>;
   /**
-   * يكتبُ `next` فقط إن كانت القضيّةُ ما زالت على `expect` (الحالةُ والإصدار)، ويُلحِقُ `log` و`outbox`
-   * في المعاملةِ نفسِها. `stale` حينَ سبقَ أحد؛ `not_found` حينَ لا قضيّة.
+   * يكتبُ `next` فقط إن كانت القضيّةُ ما زالت على `expect` (الحالةُ والإصدار)، ويُلحِقُ `log` في المعاملةِ
+   * نفسِها. `stale` حينَ سبقَ أحد؛ `not_found` حينَ لا قضيّة.
+   *
+   * `events` يُستدعى **داخلَ المعاملة** بعدَ نجاحِ المقارنة، بقضايا الصاحبِ كما هي قبلَ الكتابة، وتحتَ
+   * قفلٍ يُسلسلُ كلَّ انتقالاتِ الصاحبِ الواحد؛ وما يعيدُه يُكتَبُ في الصادرِ بالمعاملةِ نفسِها. فالمستوى
+   * «قبلُ» و«بعدُ» يُحسَبانِ من حالةٍ لا يغيّرُها انتقالٌ متزامنٌ على قضيّةٍ أخرى للصاحبِ نفسِه (تدقيقُ TR-9،
+   * 2026-12-13: حسابُهما خارجَ المعاملةِ كان يُضيِّعُ حدثاً أو يكرّرُه).
    */
   transition(input: {
     readonly expect: { readonly status: CaseStatus; readonly version: number };
     readonly next: VerificationCase;
     readonly log: DecisionEntryInput;
-    readonly outbox?: readonly OutboxEventInput[];
+    readonly events?: (subjectCasesBefore: readonly VerificationCase[]) => readonly OutboxEventInput[];
   }): Promise<Result<"written" | "stale" | "not_found", VerificationStoreFailure>>;
   getCase(caseId: string): Promise<Result<VerificationCase | null, VerificationStoreFailure>>;
   casesOfSubject(subjectId: string): Promise<Result<readonly VerificationCase[], VerificationStoreFailure>>;
@@ -121,13 +126,16 @@ export function createMemoryVerificationStore(): MemoryVerificationStore {
       append(log);
       return ok("inserted");
     },
-    async transition({ expect, next, log, outbox: events }) {
+    async transition({ expect, next, log, events }) {
+      // بلا `await` بينَ القراءةِ والكتابة: الذاكرةُ ذرّيّةٌ في حلقةِ الأحداثِ الواحدة.
       const current = cases.get(next.case_id);
       if (current === undefined) return ok("not_found");
       if (current.status !== expect.status || current.version !== expect.version) return ok("stale");
+      const before = [...cases.values()].filter((c) => c.subject_account_id === next.subject_account_id).map(clone);
+      const produced = events === undefined ? [] : events(before);
       cases.set(next.case_id, clone(next));
       append(log);
-      for (const e of events ?? []) outbox.push(clone(e));
+      for (const e of produced) outbox.push(clone(e));
       return ok("written");
     },
     async getCase(caseId) {

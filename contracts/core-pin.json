@@ -1,0 +1,10 @@
+{
+  "$comment": "Core contract fingerprint for Trust (TR-10). core_sha must equal WASLA_CORE_SHA in .github/workflows/ci.yml; each digest is sha256 of the file at core_sha. Not a vendored copy (Core X3b would require registry declaration): the core-live job checks these digests against the real Core checkout. Bump with the pin.",
+  "core_sha": "e86dcbf9b01acc63a790525de274abc0895c28ac",
+  "files": {
+    "contracts/openapi/core-v1.yaml": "sha256:921158a8769176fbd232f7f9e31f06f495c4f42ddf3e01870470640add053ef3",
+    "contracts/events/envelope.schema.json": "sha256:88643d1d3de1b1c242d440088590574e95d1e59bb7fa4031944abb7bac43076f",
+    "contracts/events/core.identity.verified.v1.schema.json": "sha256:f8fa0cd14939c1fed61e11e562473e2a4d7d0c913b88ec62a284884c05c13815",
+    "contracts/events/core.identity.account_link_review.opened.v1.schema.json": "sha256:48b13d57fbdf56642865fdd5e1f0b1717b739780593a671751d3c520ab833907"
+  }
+}

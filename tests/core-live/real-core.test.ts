@@ -161,7 +161,7 @@ describe.skipIf(!CORE)("Trust ↔ real CORE: bearer verification", () => {
   it("a CORE service credential is not a person: 401, whatever its permissions", async () => {
     const direct = await core("/v1/sessions/current", { token: SERVICE });
     expect(direct.status).toBe(200);
-    expect(direct.body.service_name).toBe("wasla-market");
+    expect(direct.body.service_name).toBe("wasla-trust");
     expect(await auth()(fakeRequest(bearer(SERVICE!)))).toBeNull();
     expect((await fetch(`${trustUrl}/v1/me/card`, { headers: bearer(SERVICE!) })).status).toBe(401);
   });

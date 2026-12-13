@@ -194,8 +194,12 @@ export function createPgVerificationStore(pool: PgPool, options: PgVerificationS
         return "inserted" as const;
       }),
 
-    transition: ({ expect, next, log, outbox }) =>
+    transition: ({ expect, next, log, events }) =>
       tx("write", async (c) => {
+        // قفلُ الصاحبِ أوّلاً ثمَّ الصفّ ثمَّ السلسلة — الترتيبُ نفسُه في كلِّ انتقال، فلا جمود.
+        await c.query("select pg_advisory_xact_lock(hashtextextended('trust:verification:subject:' || $1, 0))", [
+          next.subject_account_id,
+        ]);
         const { rows } = await c.query<{ status: string; version: number }>(
           "select status, version from trust_verification_case where case_id = $1::uuid for update",
           [next.case_id],
@@ -203,10 +207,18 @@ export function createPgVerificationStore(pool: PgPool, options: PgVerificationS
         const current = rows[0];
         if (current === undefined) return "not_found" as const;
         if (current.status !== expect.status || Number(current.version) !== expect.version) return "stale" as const;
+        let outbox: readonly OutboxEventInput[] = [];
+        if (events !== undefined) {
+          const before = await c.query(
+            `select ${SELECT} from trust_verification_case where subject_account_id = $1::uuid order by opened_at desc, case_id desc`,
+            [next.subject_account_id],
+          );
+          outbox = events(before.rows.map(rowToCase));
+        }
         const sets = COLUMNS.filter((col) => col !== "case_id").map((col) => `${col} = ${placeholders[COLUMNS.indexOf(col)]}`);
         await c.query(`update trust_verification_case set ${sets.join(", ")} where case_id = $1::uuid`, params(next));
         await append(c, log);
-        if (outbox !== undefined && outbox.length > 0) {
+        if (outbox.length > 0) {
           if (options.writeOutbox === undefined) throw new Error("outbox writer not configured");
           await options.writeOutbox(c, outbox);
         }

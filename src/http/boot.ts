@@ -21,6 +21,10 @@ import { createVerificationService } from "../verification/service.js";
 import { createMemoryVerificationStore } from "../verification/store.js";
 import { createPgVerificationStore } from "../verification/store-pg.js";
 import { kycProviderFromEnv, KycProviderRefused } from "../verification/kyc.js";
+import { createContactService, createMemoryContactStore, otpSecretFromEnv, otpSendersFromEnv, OtpSenderRefused } from "../verification/contact.js";
+import { coreLinksClientFromEnv, CoreLinksConfigRefused, createCoreLinkService, createMemoryCoreLinkStore } from "../verification/core-links.js";
+import { createPgContactStore, createPgCoreLinkStore, writeTrustOutbox } from "../verification/contact-pg.js";
+import { verificationChangedEvent } from "../events/trust-verification.js";
 
 export interface Booted {
   readonly server: Server;
@@ -67,9 +71,23 @@ export function bootFromEnv(
     if (error instanceof KycProviderRefused) throw new DevAuthRefused(error.message);
     throw error;
   }
+  const logStoreError = (what: string) => (e: unknown) => console.error(`wasla-trust: ${what} store error:`, (e as { code?: string }).code ?? "unknown");
+  // TR-10: تغيّرُ المستوى يكتبُ `trust.verification.changed` v1 في `trust_outbox` بمعاملةِ الانتقالِ نفسِها.
   const verificationStore = pool
-    ? createPgVerificationStore(pool, { onError: (e) => console.error("wasla-trust: verification store error:", (e as { code?: string }).code ?? "unknown") })
+    ? createPgVerificationStore(pool, { onError: logStoreError("verification"), writeOutbox: writeTrustOutbox })
     : createMemoryVerificationStore();
+  // TR-10: منفذا الإرسالِ (`fake` خارجَ الإنتاجِ وحدَه) ومفتاحُ HMAC للرموز، وعميلُ Core لربطِ الحساب.
+  let senders;
+  let otpSecret;
+  let coreLinksClient;
+  try {
+    senders = otpSendersFromEnv(env);
+    otpSecret = otpSecretFromEnv(env, senders.email !== null || senders.sms !== null);
+    coreLinksClient = coreLinksClientFromEnv(env, fetchImpl);
+  } catch (error) {
+    if (error instanceof OtpSenderRefused || error instanceof CoreLinksConfigRefused) throw new DevAuthRefused(error.message);
+    throw error;
+  }
   const verification = createVerificationService({
     store: verificationStore,
     provider: kyc,
@@ -78,6 +96,14 @@ export function bootFromEnv(
       if (!found.ok || found.value === null) return null;
       return { role: found.value.role, active: found.value.status === "active" };
     },
+    onLevelChange: (change) => [verificationChangedEvent(change)],
+  });
+  const contactStore = pool ? createPgContactStore(pool, { onError: logStoreError("contact") }) : createMemoryContactStore();
+  const contact = createContactService({ store: contactStore, verification, senders, secret: otpSecret });
+  const coreLinks = createCoreLinkService({
+    contact: contactStore,
+    links: pool ? createPgCoreLinkStore(pool, { onError: logStoreError("core link") }) : createMemoryCoreLinkStore(),
+    core: coreLinksClient,
   });
   const authenticate = auth.mode === "native" ? nativeSessionAuthenticator(accounts) : auth.authenticate;
   if (authenticate === null) throw new DevAuthRefused("authentication mode resolved without an authenticator.");
@@ -89,6 +115,8 @@ export function bootFromEnv(
     authenticate,
     accounts,
     verification,
+    contact,
+    coreLinks,
     trustProxy: env.TRUST_TRUSTED_PROXY === "1",
     ...(coreEvents ? { coreEvents } : {}),
     // التسجيلُ والصفحةُ التطويريّانِ لا يوجدانِ إلّا في وضعِ التطوير؛ في وضعِ Core يعودانِ مساراً مجهولاً.
@@ -99,7 +127,9 @@ export function bootFromEnv(
   const qrText =
     (secret ? ", qr signing" : ", qr off") +
     (coreEvents ? ", core events on" : ", core events off") +
-    (kyc ? `, kyc ${kyc.name}${kyc.productionGrade ? "" : " (test only)"}` : ", kyc none");
+    (kyc ? `, kyc ${kyc.name}${kyc.productionGrade ? "" : " (test only)"}` : ", kyc none") +
+    `, otp email ${senders.email ? `${senders.email.name} (test only)` : "none"}, otp sms ${senders.sms ? `${senders.sms.name} (test only)` : "none"}` +
+    (coreLinksClient ? ", core account-links on" : ", core account-links off");
   return {
     server,
     banner: auth.mode === "native"
