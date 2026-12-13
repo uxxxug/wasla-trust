@@ -193,9 +193,16 @@ export function createMemoryTrustStore(options: MemoryTrustStoreOptions = {}): M
   const accountIdByEmail = new Map<string, string>();
   const sessions = new Map<string, SessionRecord>();
   const recoveryTokens = new Map<string, RecoveryRecord & { used_at: string | null }>();
-  const attempts: { scope: string; key_hash: string; account_id: string | null; result: string; created_at: string }[] = [];
+  const attempts: { attempt_id: number; scope: string; key_hash: string; account_id: string | null; result: string; created_at: string }[] = [];
   const accountAudit: AuditRecord[] = [];
   let auditSeq = 0;
+
+  /** يُسقِطُ كلَّ رمزِ استعادةٍ معلَّقٍ للحساب (بعدَ استعادةٍ أو تغييرِ كلمةِ مرور). */
+  function dropRecoveryTokens(accountId: string, at: Date): void {
+    for (const [hash, t] of [...recoveryTokens.entries()]) {
+      if (t.account_id === accountId && t.used_at === null) recoveryTokens.set(hash, { ...t, used_at: at.toISOString() });
+    }
+  }
 
   function recordAudit(
     entry: { event: string; account_id: string | null; actor_account_id: string | null; detail: string | null },
@@ -916,6 +923,7 @@ export function createMemoryTrustStore(options: MemoryTrustStoreOptions = {}): M
       const account = accounts.get(accountId);
       if (account === undefined) return ok(false);
       accounts.set(accountId, { ...account, password_hash: passwordHash, updated_at: at.toISOString() });
+      dropRecoveryTokens(accountId, at);
       for (const [id, session] of [...sessions.entries()]) {
         if (session.account_id === accountId && session.revoked_at === null && id !== keepSessionId) {
           sessions.set(id, { ...session, revoked_at: at.toISOString() });
@@ -975,6 +983,7 @@ export function createMemoryTrustStore(options: MemoryTrustStoreOptions = {}): M
     },
     recordAttempt: async ({ scope, keyHash, accountId, result, at, audit }) => {
       attempts.push({
+        attempt_id: attempts.length + 1,
         scope,
         key_hash: keyHash,
         account_id: accountId,
@@ -994,6 +1003,31 @@ export function createMemoryTrustStore(options: MemoryTrustStoreOptions = {}): M
             (result === undefined || a.result === result),
         ).length,
       ),
+    // Node يُنفّذُ هذا الجسمَ بلا انقطاعٍ بينَ العدِّ والإدراج: ذرّيٌّ في الذاكرة بلا قفل.
+    admitAttempt: async ({ scope, keyHash, since, limit, countResult, at, blockedAudit }) => {
+      const counted = attempts.filter(
+        (a) =>
+          a.scope === scope &&
+          a.key_hash === keyHash &&
+          Date.parse(a.created_at) >= since.getTime() &&
+          (countResult === undefined || a.result === countResult),
+      ).length;
+      const attempt_id = attempts.length + 1;
+      if (counted >= limit) {
+        attempts.push({ attempt_id, scope, key_hash: keyHash, account_id: null, result: "blocked", created_at: at.toISOString() });
+        recordAudit(blockedAudit, at.toISOString());
+        return ok({ admitted: false as const });
+      }
+      attempts.push({ attempt_id, scope, key_hash: keyHash, account_id: null, result: "failed", created_at: at.toISOString() });
+      return ok({ admitted: true as const, attemptId: attempt_id });
+    },
+    settleAttempt: async ({ attemptId, result, accountId, at, audit }) => {
+      const index = attempts.findIndex((a) => a.attempt_id === attemptId);
+      if (index < 0) return err(ACCOUNT_FAILED);
+      attempts[index] = { ...attempts[index]!, result, account_id: accountId };
+      if (audit !== null) recordAudit(audit, at.toISOString());
+      return ok(undefined);
+    },
     requestRecovery: async ({ token, at, audit }) => {
       recoveryTokens.set(token.token_hash, { ...token, used_at: null });
       recordAudit(audit, at.toISOString());
@@ -1007,6 +1041,8 @@ export function createMemoryTrustStore(options: MemoryTrustStoreOptions = {}): M
       const account = accounts.get(token.account_id);
       if (account === undefined) return ok(null);
       recoveryTokens.set(tokenHash, { ...token, used_at: at.toISOString() });
+      if (account.status !== "active") return ok(null);
+      dropRecoveryTokens(account.account_id, at);
       accounts.set(account.account_id, {
         ...account,
         password_hash: passwordHash,
