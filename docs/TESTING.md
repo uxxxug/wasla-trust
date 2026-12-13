@@ -93,6 +93,14 @@ node tools/schema-drift/drift.mjs --root …      # فحصُ التباعُد؛ 
 القاعدة: **التخطّي هناك فشل، لا نجاحٌ صامت.** وكذلكَ `tests/core-live`: يُتخطّى بلا `CORE_LIVE_URL`، ويُفشِلُه `TRUST_REQUIRE_CORE_LIVE=1` الذي يضبطُه `up.sh` في وظيفةِ CI. وكلُّ ملفٍّ على القاعدةِ يعملُ في مخطّطٍ عشوائيٍّ يُحذَفُ بعدَه
 (`tests/pg/harness.ts`)، فلا يلمسُ بياناتٍ أخرى.
 
+**تشغيلُ `tests/core-live` محلّيّاً على PostgreSQL مشترك:** `up.sh` يحذفُ قاعدتَيه ويعيدُ إنشاءَهما، فاسماهما قابلانِ للضبطِ
+بـ`CORE_LIVE_DB_PREFIX` (افتراضيُّه `trust_core_live`، ويُنشئُ `<prefix>` لـCORE و`<prefix>_trust` لـTrust؛ `[a-z0-9_]+` فقط)،
+والمنفذانِ بـ`CORE_LIVE_PORT` و`TRUST_RECEIVER_PORT`. CI يبقى على الافتراضيّ. مثال:
+`CORE_LIVE_DB_PREFIX=me_cl CORE_LIVE_PORT=18190 TRUST_RECEIVER_PORT=18543 CORE_DIR=… PG_ADMIN_URL=… bash scripts/ci/core-live/up.sh`.
+
+**نظافةُ المستودع:** `tests/repo-hygiene.test.ts` يُفشِلُ إيداعَ `node_modules` (مجلّداً أو رابطاً)، و`test-results/`،
+و`playwright-report/`، و`.core-live/`، و`dist/`، وأيَّ رابطٍ رمزيٍّ إلى مسارٍ مطلقٍ أو خارجَ المستودع (`docs/evidence/README.md`).
+
 ## ٤. وظائفُ CI (`.github/workflows/ci.yml`)
 
 | الوظيفة | ما تثبتُه |
