@@ -25,7 +25,7 @@ import { randomUUID } from "node:crypto";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import pg from "pg";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { verificationChangedEvent } from "../../src/events/trust-verification.js";
 import {
   backoffMs,
@@ -85,9 +85,11 @@ function json(res: ServerResponse, status: number, body: unknown): void {
   res.end(JSON.stringify(body));
 }
 
-beforeAll(async () => {
-  // `connection: close` في كلِّ ردّ: مقبسُ keep-alive هدمَه اختبارٌ سابقٌ يجعلُ أوّلَ طلبٍ في الاختبارِ التالي `retry`
-  // (سلوكٌ صحيحٌ للناقل، لكنّه يجعلُ الأعدادَ هنا غيرَ حتميّة).
+beforeEach(async () => {
+  // خادمانِ جديدانِ على منفذَين جديدَين لكلِّ اختبار: مجمَّعُ اتّصالاتِ `fetch` لكلِّ أصل، فلا يرثُ اختبارٌ مقبسَ
+  // keep-alive هدمَه اختبارٌ سابق (`hang`/`late`/`reset`). وراثتُه تجعلُ المحاولةَ الأولى تسقطُ في جهةِ العميلِ قبلَ أن
+  // تبلغَ Core — إعادةٌ صحيحةٌ للناقل، لكنّها جعلَت الأعدادَ غيرَ حتميّةٍ على CI (التشغيلان 49079093494 و49079907114).
+  // و`connection: close` في كلِّ ردٍّ يبقى طبقةً ثانية.
   core = createServer(async (req, res) => {
     const envelope = JSON.parse(await readBody(req)) as Record<string, unknown>;
     const id = String(envelope.event_id);
@@ -134,7 +136,7 @@ beforeAll(async () => {
   coreUrl = `http://127.0.0.1:${(core.address() as AddressInfo).port}`;
   otherUrl = `http://127.0.0.1:${(other.address() as AddressInfo).port}`;
 });
-afterAll(async () => {
+afterEach(async () => {
   core.closeAllConnections();
   other.closeAllConnections();
   await new Promise<void>((r) => core.close(() => r()));
@@ -329,20 +331,10 @@ for (const [name, make] of worlds) {
       const a = event(randomUUID());
       await world.append(a);
       script = (_e, nth) => (nth === 1 ? { kind: "late", delayMs: TIMEOUT_MS * 3 } : { kind: "accept" });
-      // على مُشغِّلٍ بطيءٍ (CI) قد تسقطُ المحاولةُ الأولى في جهةِ العميلِ قبلَ أن تبلغَ Core (مقبسُ keep-alive
-      // قديم — الملاحظةُ في EVENTS §3.3). تلك إعادةٌ عاديّة وليست موضوعَ هذا الاختبار؛ نعيدُ حتّى يستلمَ Core
-      // الطلبَ أوّلَ مرّة (حدٌّ أقصى 3)، ثمّ نتحقّقُ من عدمِ التكرارِ بدقّة.
-      let attempts = 0;
-      while (!nthOf.has(a.event_id) && attempts < 3) {
-        if (attempts > 0) clock += backoffMs(attempts);
-        const r = await relay().runOnce();
-        attempts += 1;
-        expect(r.ok && r.value).toMatchObject({ retried: 1, delivered: 0 });
-      }
-      expect(nthOf.get(a.event_id)).toBe(1);
+      const r = await relay().runOnce();
+      expect(r.ok && r.value).toMatchObject({ retried: 1, delivered: 0 });
       expect(coreHeld).toEqual([a.event_id]); // Core يحملُه رغمَ أنّ Trust لم يعلم.
-      expect(await world.state(a.event_id)).toMatchObject({ outcome: "retry", published: false, attempts });
-      clock += backoffMs(attempts);
+      clock += backoffMs(1);
       const r2 = await relay().runOnce();
       expect(r2.ok && r2.value).toMatchObject({ delivered: 1, already_held: 1 });
       expect(await world.state(a.event_id)).toMatchObject({ outcome: "delivered", published: true });
