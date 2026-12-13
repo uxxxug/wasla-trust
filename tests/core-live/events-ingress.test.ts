@@ -2,7 +2,8 @@
  * الغرض: ناقلُ الصادرِ أمامَ Core الحقيقيّ (`POST /v1/events`). يتبعُ التثبيت (`contracts/core-pin.json`
  *   `capabilities.trust_event_ingress`):
  *   - `false`: Core المثبَّتُ يرفضُ مغلّفَ Trust الصالحَ (`400`/`403`) — فإبقاءُ الناقلِ مغلقاً صحيح، ولا يُدّعى تسليم.
- *   - `true`: الناقلُ يسلّمُ حدثَين لحسابٍ واحدٍ بالترتيب، وإعادةُ الإرسالِ تعودُ `first_delivery:false`.
+ *   - `true`: الناقلُ يسلّمُ حدثَين لحسابٍ واحدٍ بالترتيب، وإعادةُ الإرسالِ تعودُ `first_delivery:false`؛ وCore نفسُه يرفضُ
+ *     `grants_permissions:true` (`400`) ونوعاً خارجَ `trust.*` باعتمادِ Trust (`403`) — فالحدودُ مفروضةٌ في الطرفين.
  * الحالة: منفَّذ. بلا `CORE_LIVE_URL` يُتخطّى، و`TRUST_REQUIRE_CORE_LIVE=1` يجعلُ التخطّي فشلاً (real-core.test.ts).
  */
 import { randomUUID } from "node:crypto";
@@ -39,5 +40,20 @@ describe.skipIf(!CORE)("trust.* events against the real Core", () => {
     expect(run).toEqual({ ok: true, value: { status: "ran", delivered: 2, already_held: 0, retried: 0, refused: 0, rejected: 0, dead: 0, halted: false } });
     expect(store.rows.every((r) => r.published_at !== null)).toBe(true);
     expect(await core.submit(first.envelope as Record<string, unknown>)).toEqual({ kind: "delivered", status: 202, first_delivery: false });
+  });
+
+  it.runIf(CORE_PIN_TRUST_EVENT_INGRESS)("Core itself refuses grants_permissions:true (400) and a non-trust.* type on Trust's credential (403)", async () => {
+    const post = async (envelope: Record<string, unknown>) => {
+      const r = await fetch(new URL("/v1/events", CORE), {
+        method: "POST",
+        headers: { "content-type": "application/json", authorization: `Bearer ${SERVICE}`, "x-correlation-id": String(envelope.correlation_id) },
+        body: JSON.stringify(envelope),
+      });
+      await r.text();
+      return r.status;
+    };
+    const base = change(randomUUID(), "none", "contact_verified").envelope as Record<string, unknown>;
+    expect(await post({ ...base, payload: { ...(base.payload as Record<string, unknown>), grants_permissions: true } })).toBe(400);
+    expect(await post({ ...base, event_id: randomUUID(), event_type: "core.identity.verified" })).toBe(403);
   });
 });

@@ -99,8 +99,8 @@ describe.skipIf(!DATABASE_URL)("trust_outbox_delivery integrity and the ops comm
 
     expect(await outboxRelayMain({ DATABASE_URL }, io)).toBe(0);
     expect(JSON.parse(out.pop()!)).toEqual({ status: "disabled" });
-    // افتراضيُّه مرآةُ التثبيت: Core المثبَّتُ اليومَ لا يقبلُ trust.* فيُرفَض.
-    expect(await outboxRelayMain(on, io)).toBe(2);
+    // Core مثبَّتٌ لا يقبلُ trust.* ⇒ رفض (افتراضيُّه مرآةُ التثبيت، وهو منذ 0453cb3 يقبل).
+    expect(await outboxRelayMain(on, { ...io, ingressAdmitted: false })).toBe(2);
     expect(errs.pop()).toMatch(/does not admit producer wasla-trust/);
     expect(await outboxRelayMain({ ...on, TRUST_CORE_SERVICE_TOKEN: "" }, { ...io, ingressAdmitted: true })).toBe(2);
     expect(await outboxRelayMain({ ...on, TRUST_OUTBOX_RELAY: "yes" }, { ...io, ingressAdmitted: true })).toBe(2);
@@ -113,7 +113,7 @@ describe.skipIf(!DATABASE_URL)("trust_outbox_delivery integrity and the ops comm
     expect(posted).toHaveLength(1);
 
     posted.length = 0;
-    expect(await outboxRelayMain(on, { ...io, ingressAdmitted: true, now: () => new Date("2026-12-13T05:00:00Z") })).toBe(0);
+    expect(await outboxRelayMain(on, { ...io, now: () => new Date("2026-12-13T05:00:00Z") })).toBe(0);
     const summary = JSON.parse(out.pop()!) as Record<string, unknown>;
     expect(summary).toMatchObject({ status: "ran", halted: false, refused: 0 });
     const { rows } = await c.query<{ n: number }>("select count(*)::int as n from trust_outbox where published_at is null");
