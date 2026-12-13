@@ -37,6 +37,8 @@ import type { VerificationService } from "../verification/service.js";
 import type { ContactService } from "../verification/contact.js";
 import type { CoreLinkService } from "../verification/core-links.js";
 import { handleVerificationRoute } from "./verification-routes.js";
+import { handleAdminOpsRoute } from "./admin-ops-routes.js";
+import { DEFAULT_STALE_AFTER_MS, type OutboxOpsStore } from "../events/outbox-ops.js";
 import { AuthUnavailable, type Authenticator } from "./auth.js";
 import { CORE_EVENTS_PATH } from "../events/receiver.js";
 const BODY_LIMIT = 8 * 1024;
@@ -100,6 +102,13 @@ export interface TrustAppOptions {
   readonly contact?: ContactService;
   /** TR-10: ربطُ Core وعرضُ قضيّةِ المراجعة (`/v1/verification/core-link`). */
   readonly coreLinks?: CoreLinkService;
+  /**
+   * حالةُ صندوقِ الصادرِ لمدير (`GET /v1/admin/outbox/status`، EVENTS §3.3). يحتاجُ `accounts`؛ غيابُ
+   * `accounts` يجعلُ المسارَ مجهولاً، وغيابُ هذا وحدَه ⇒ `503 OUTBOX_UNAVAILABLE`.
+   */
+  readonly outbox?: OutboxOpsStore;
+  /** عتبةُ «أقدمُ منتظِرٍ» للحكمِ `degraded` (افتراضيّاً 15 دقيقة، `TRUST_OUTBOX_STALE_AFTER_MS`). */
+  readonly outboxStaleAfterMs?: number;
   /**
    * يصدّقُ آخرَ عنوانٍ في `x-forwarded-for` لحدِّ العميل — فقط خلفَ وكيلٍ عكسيٍّ يكتبُه بنفسِه
    * (`TRUST_TRUSTED_PROXY=1`). الافتراضيُّ: عنوانُ المقبس.
@@ -314,6 +323,20 @@ export function createTrustHandler(options: TrustAppOptions): Handler {
       }
       send(response, 404, { code: "not_found" });
       return;
+    }
+    if (options.accounts !== undefined) {
+      const handled = await handleAdminOpsRoute(
+        {
+          accounts: options.accounts,
+          ...(options.outbox ? { outbox: options.outbox } : {}),
+          staleAfterMs: options.outboxStaleAfterMs ?? DEFAULT_STALE_AFTER_MS,
+          send,
+        },
+        request,
+        response,
+        path,
+      );
+      if (handled) return;
     }
     if (options.accounts !== undefined && options.verification !== undefined) {
       const handled = await handleVerificationRoute(

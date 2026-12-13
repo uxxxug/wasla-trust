@@ -202,6 +202,19 @@ review_owner:"wasla-core", read_only:true, grants_permissions:false}` — بلا
 `capabilities.trust_event_ingress` (`true` منذ `0453cb3`، CORE #128؛ كانت `false` عندَ `e86dcbf`)، والناقلُ لا يعملُ
 إلّا حينَ تكونُ `true`. اعتمادُ Trust (`service_name` `wasla-trust`، صلاحيّةُ `events.submit`) لا يُرسِلُ إلّا `trust.*`. التصنيفُ والترتيبُ والإغلاقُ في `docs/EVENTS.md` §٣.٢.
 
+## ٦.٣ حالةُ صندوقِ الصادرِ لمدير: `GET /v1/admin/outbox/status` (2026-12-13)
+
+| المسار | الدور | الأجوبة |
+| --- | --- | --- |
+| `GET /v1/admin/outbox/status` | مدير (`role: admin` القائم؛ لا صلاحيّةَ جديدة) | `200 {status:{pending, due, retrying, refused, dead, requeued, blocked_behind_dead, oldest_pending_at, last_delivered_at, last_attempt_at}, health:{health:"ok"\|"degraded"\|"failing", reasons, oldest_pending_age_ms}}` · `401 UNAUTHENTICATED` · `403 FORBIDDEN` (عضوٌ أو مراجع، أو معلَّق) · `503 OUTBOX_UNAVAILABLE` (لا قاعدة، أو تعذّرت) |
+
+- المصادقةُ رمزُ الحسابِ الأصيل، والدورُ يُفحَصُ **قبلَ** المسار: غيرُ المديرِ يُجابُ `403` لكلِّ ما تحتَ `/v1/admin/outbox/`،
+  والمديرُ `404 not_found` لما سوى `GET …/status`.
+- الحالةُ والحكمُ كما في `ops:outbox-status` (`docs/EVENTS.md` §٣.٣)، وعتبةُ `degraded` من `TRUST_OUTBOX_STALE_AFTER_MS`
+  (افتراضيّاً 15 دقيقة؛ قيمةٌ فاسدةٌ ترفضُ الإقلاع). **`failing` يبقى `200`**: هذا تقريرٌ لمدير؛ الفحصُ الآليُّ منفذُ صحّةِ العامل.
+- أعدادٌ وأزمنةٌ فقط: لا ظرفَ ولا معرّفَ حدثٍ أو شخص، فلا يُسجَّلُ في سجلِّ الوصولِ الحسّاس. للقراءةِ فقط: إعادةُ
+  الجدولةِ تبقى أمرَ تشغيلٍ (`ops:outbox-requeue`)، لا مسارَ HTTP.
+
 ## ٧. مخطَّطٌ في الدفعاتِ القادمة (غيرُ موجودٍ اليوم)
 
 | المسار المقترَح | القصّة | الدفعة |
