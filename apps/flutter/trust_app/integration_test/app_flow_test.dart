@@ -10,6 +10,21 @@ import 'package:wasla_trust/src/app.dart';
 import 'package:wasla_trust/src/testing.dart';
 import 'package:wasla_trust/src/trust_api.dart';
 
+/// `pumpAndSettle` returns as soon as no frame is scheduled. While the app
+/// awaits real platform I/O (Keystore/Keychain write after login, read on
+/// restart) nothing animates, so it can return before the awaited `setState`.
+/// Pump until [finder] matches, bounded; the assertion that follows is unchanged.
+Future<void> pumpUntilFound(
+  WidgetTester t,
+  Finder finder, {
+  Duration timeout = const Duration(seconds: 30),
+}) async {
+  final end = DateTime.now().add(timeout);
+  while (finder.evaluate().isEmpty && DateTime.now().isBefore(end)) {
+    await t.pump(const Duration(milliseconds: 100));
+  }
+}
+
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
@@ -41,6 +56,7 @@ void main() {
     );
     await t.tap(find.byKey(const Key('submit')));
     await t.pumpAndSettle();
+    await pumpUntilFound(t, find.byKey(const Key('account-email')));
     expect(find.byKey(const Key('account-email')), findsOneWidget);
 
     final raw = await vault.read(store.key);
@@ -55,6 +71,7 @@ void main() {
     await t.pumpWidget(const SizedBox());
     await t.pumpWidget(TrustApp(api: api()));
     await t.pumpAndSettle();
+    await pumpUntilFound(t, find.byKey(const Key('account-email')));
     expect(find.byKey(const Key('account-email')), findsOneWidget);
 
     await t.tap(find.byKey(const Key('logout')));

@@ -201,6 +201,7 @@ jobs:
         run: flutter build macos --release
       - name: "integration_test on iOS simulator (Keychain storage)"
         working-directory: apps/flutter/trust_app
+        timeout-minutes: 20
         run: |
           udid="$(xcrun simctl list devices available -j | python3 -c "import json,sys;d=json.load(sys.stdin)['devices'];print(next(x['udid'] for k,v in d.items() if 'iOS' in k for x in v if x['name'].startswith('iPhone')))")"
           xcrun simctl boot "$udid" || true
