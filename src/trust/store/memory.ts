@@ -1010,7 +1010,7 @@ export function createMemoryTrustStore(options: MemoryTrustStoreOptions = {}): M
           a.scope === scope &&
           a.key_hash === keyHash &&
           Date.parse(a.created_at) >= since.getTime() &&
-          (countResult === undefined || a.result === countResult),
+          (countResult === undefined ? a.result !== "blocked" : a.result === countResult),
       ).length;
       const attempt_id = attempts.length + 1;
       if (counted >= limit) {

@@ -3,11 +3,13 @@
  *   في المخرَج، ورفضُ الصيغِ التالفةِ بلا رمي (Fail-Closed).
  * الحالة: منفَّذ.
  */
+import { randomBytes, scryptSync } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import {
   PASSWORD_MAX_LENGTH,
   PASSWORD_MIN_LENGTH,
   hashPassword,
+  normalizePassword,
   passwordProblem,
   verifyPassword,
 } from "../src/auth/password.js";
@@ -53,5 +55,27 @@ describe("password hashing (scrypt)", () => {
     expect(passwordProblem("a".repeat(PASSWORD_MAX_LENGTH + 1))).toBe("too_long");
     expect(passwordProblem(123)).toBe("too_short");
     expect(passwordProblem(undefined)).toBe("too_short");
+  });
+
+  it("normalises to NFKC before hashing and verifying", async () => {
+    expect(normalizePassword("cafe\u0301")).toBe("caf\u00e9");
+    expect(normalizePassword("\uff21\uff22\uff23")).toBe("ABC");
+    const stored = await hashPassword("caf\u00e9-staple-horse");
+    expect(await verifyPassword("cafe\u0301-staple-horse", stored)).toBe(true);
+  });
+
+  it("measures length on the NFKC form", () => {
+    // 12 نقطةَ ترميزٍ خاماً، لكنّها 6 محارفَ بعدَ NFKC: قصيرة.
+    expect(passwordProblem("e\u0301".repeat(6))).toBe("too_short");
+    expect(passwordProblem("\u00e9".repeat(12))).toBe(null);
+  });
+
+  it("still verifies a hash created before normalisation (raw input)", async () => {
+    const raw = "cafe\u0301-legacy-password";
+    const salt = randomBytes(16);
+    const hash = scryptSync(raw, salt, 32, { N: 16384, r: 8, p: 1, maxmem: 64 * 1024 * 1024 });
+    const legacy = ["scrypt", "16384", "8", "1", salt.toString("base64url"), hash.toString("base64url")].join("$");
+    expect(await verifyPassword(raw, legacy)).toBe(true);
+    expect(await verifyPassword("cafe-legacy-password", legacy)).toBe(false);
   });
 });
