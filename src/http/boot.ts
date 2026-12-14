@@ -8,6 +8,8 @@
  * ينتمي إلى: http
  */
 
+import { createPgOutboxOps } from "../events/outbox-relay-pg.js";
+import { staleAfterFromEnv, UsageError } from "../ops/outbox-relay.js";
 import type { Server } from "node:http";
 import { createTrustServer } from "./app.js";
 import { authFromEnv, DevAuthRefused, nativeSessionAuthenticator } from "./auth.js";
@@ -105,6 +107,15 @@ export function bootFromEnv(
     links: pool ? createPgCoreLinkStore(pool, { onError: logStoreError("core link") }) : createMemoryCoreLinkStore(),
     core: coreLinksClient,
   });
+  // حالةُ الصادرِ لمدير: على القاعدةِ وحدَها (الذاكرةُ لا صادرَ دائمَ لها ⇒ 503).
+  let outboxStaleAfterMs;
+  try {
+    outboxStaleAfterMs = staleAfterFromEnv(env.TRUST_OUTBOX_STALE_AFTER_MS);
+  } catch (error) {
+    if (error instanceof UsageError) throw new DevAuthRefused(error.message);
+    throw error;
+  }
+  const outbox = pool ? createPgOutboxOps(pool, { onError: logStoreError("outbox") }) : undefined;
   const authenticate = auth.mode === "native" ? nativeSessionAuthenticator(accounts) : auth.authenticate;
   if (authenticate === null) throw new DevAuthRefused("authentication mode resolved without an authenticator.");
   if (env.TRUST_TRUSTED_PROXY !== undefined && env.TRUST_TRUSTED_PROXY !== "" && env.TRUST_TRUSTED_PROXY !== "1") {
@@ -117,6 +128,8 @@ export function bootFromEnv(
     verification,
     contact,
     coreLinks,
+    outboxStaleAfterMs,
+    ...(outbox ? { outbox } : {}),
     trustProxy: env.TRUST_TRUSTED_PROXY === "1",
     ...(coreEvents ? { coreEvents } : {}),
     // التسجيلُ والصفحةُ التطويريّانِ لا يوجدانِ إلّا في وضعِ التطوير؛ في وضعِ Core يعودانِ مساراً مجهولاً.
