@@ -69,6 +69,10 @@ Core»): انتقالٌ حقيقيٌّ على PostgreSQL (مخطّطٌ مؤقّ�
 Core، وعدمُ التكرار، وانقطاعُ Core عبرَ وكيلِ TCP يملكُه الاختبارُ ثمَّ التسليمُ بعدَ العودة. أُفسِدَت كلُّ قاعدةٍ مرّةً فسقطَ
 اختبارُها: إسقاطُ شرطِ الإعادةِ من استعلامِ المستحقّ (2)، وشرطِ الزمنِ من المشغّل (3)، وتضاعفِ الانتظار (1)، وربطِ حدودِ
 التراجع (e2e).
+`tests/admin-outbox-http.test.ts` و`tests/pg/admin-outbox-http.test.ts`: `GET /v1/admin/outbox/status` — `401` بلا جلسة، `403`
+للعضوِ والمراجع (قبلَ المسار)، `200` للمديرِ بأعدادٍ بلا معرّفات، `degraded` للقديم و`failing` للميّت (PostgreSQL)، `503` بلا مخزنٍ
+أو عندَ تعذّره، `404` لما سواه، ورفضُ الإقلاعِ بعتبةٍ فاسدة. إسقاطُ فحصِ الدورِ يُسقطُ 4. وعلى PostgreSQL: مفاتيحُ الجوابِ قائمةٌ
+مسمّاةٌ حصراً (لا ظرفَ ولا معرّفَ ولا مشغّلَ ولا سببَ إعادة)، و`POST/PUT/PATCH/DELETE` تحتَ البادئةِ `404` وجداولُ الصادرِ الثلاثةُ لا تتغيّر.
 `tests/outbox-relay-config.test.ts`: الإغلاقُ الافتراضيّ والتصنيف. `tests/core-pin.test.ts` يفرضُ تطابقَ
 `capabilities.trust_event_ingress` مع `CORE_PIN_TRUST_EVENT_INGRESS`، و`tests/core-live/contract-pin.test.ts` تطابقَها مع ظرفِ
 Core المسحوب، و`tests/core-live/events-ingress.test.ts` رفضَ Core الحقيقيِّ لمغلّفِ Trust ما دامت `false`. فحصُ الطفرة:
