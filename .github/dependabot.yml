@@ -22,6 +22,12 @@ updates:
     open-pull-requests-limit: 4
     commit-message:
       prefix: chore(deps)
+    # `@types/node` يتبعُ أدنى بيئةِ تشغيلٍ مدعومة (`engines.node >=20`، ووظيفتا verify في CI على Node 20).
+    # ترقيةُ major للأنواعِ تسمحُ بواجهاتٍ لا يعرفُها Node 20 دونَ أن يكتشفَها tsc؛ تُرفَعُ مع رفعِ
+    # بيئةِ التشغيلِ نفسِها بقرارٍ مسجَّلٍ في DEPENDENCY_LOG، لا قبلَه (قرار 2026-12-14، #88).
+    ignore:
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
     groups:
       npm-security:
         applies-to: security-updates
