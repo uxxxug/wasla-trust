@@ -23,6 +23,7 @@
 
 ## السجلّ
 
+- 2026-12-15 · بوّابات (Trust، F-07c) · **الخطوةُ 2 من 2:** `ci.yml` يجلبُ من `waslah-app/core` و`waslah-app/move-pro` بالالتزاماتِ نفسِها، وتعليقُ `Canonical policy` في سيرَي البوابة يشيرُ إلى `waslah-app/core`. البصماتُ اعتُمِدَت في الخطوة 1.
 - 2026-12-15 · بوّابات (Trust، F-07c) · **الخطوةُ 1 من 2 لتصحيحِ مرجعِ المستودعِ المنقول:** ثلاثُ بصماتٍ جديدة في `tools/doc-gate/WORKFLOW_PINS.json` لـ`ci.yml` و`doc-gate.yml` و`doc-gate-integrity.yml` بعدَ استبدالِ `uxxxug/wasla-core` ← `waslah-app/core` و`uxxxug/wasla-move-pro` ← `waslah-app/move-pro`. البصماتُ القديمةُ باقية، ولا تغييرَ في الالتزاماتِ المثبَّتة. التفصيلُ في `tools/doc-gate/README.md`.
 - 2026-12-14 · اعتماديّات (Trust) · **`@types/node` يتبعُ بيئةَ التشغيل (Node 20)**: أُضيفت إلى `.github/dependabot.yml` كتلةُ `ignore` لترقياتِ major من `@types/node`، وسُجِّلَ السببُ في `docs/governance/DEPENDENCY_LOG.md` (رفضُ #88). لا تغييرَ في الشيفرةِ ولا في الاعتماديّاتِ المثبّتة.
 - 2026-12-13 · واجهة/تشغيل (Trust) · **`GET /v1/admin/outbox/status` لمدير**: حالةُ صندوقِ الصادرِ وحكمُه (ok/degraded/failing) عبرَ HTTP برمزِ الحسابِ الأصيلِ والدورِ `admin` القائم (لا صلاحيّةَ جديدة)، للقراءةِ فقط، أعدادٌ وأزمنةٌ بلا معرّفات؛ `503` بلا قاعدة. `src/http/admin-ops-routes.ts`، مختبَرٌ على الذاكرةِ وPostgreSQL. **لم يُنشَر.**
