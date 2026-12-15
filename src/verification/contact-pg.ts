@@ -13,6 +13,7 @@
 import { err, ok, type Result } from "../domain/result.js";
 import type { PgClient, PgPool } from "../trust/store/db.js";
 import type { AttemptOutcome, ContactChannel, ContactStore, ContactStoreFailure, OtpRow, VerifiedChannel } from "./contact.js";
+import { CONTACT_CHANNELS } from "./contact.js";
 import type { CoreLinkRecord, CoreLinkStore, CoreLinkStoreFailure } from "./core-links.js";
 import type { OutboxEventInput } from "./store.js";
 
@@ -130,6 +131,11 @@ export function createPgContactStore(pool: PgPool, options: { onError?: (e: unkn
     eraseAccount: (accountId, at) =>
       tx("write", async (c) => {
         if (!UUID.test(accountId)) return { channels: 0, codes: 0 };
+        // قفلُ الإصدارِ نفسُه لكلِّ قناة (بترتيبِ CONTACT_CHANNELS): رمزٌ يُصدَرُ بالتوازي ينتظرُ المحوَ أو يسبقُه كاملاً،
+        // فلا يظهرُ رمزٌ حيٌّ بينَ الإلغاءِ والمحوِ فيرفضَه المشغّل.
+        for (const channel of CONTACT_CHANNELS) {
+          await c.query("select pg_advisory_xact_lock(hashtextextended('trust:otp:account:' || $1 || ':' || $2, 0))", [accountId, channel]);
+        }
         // الترتيبُ ثابت: الإلغاءُ أوّلاً (الانتقالُ العاديّ)، ثمّ المحوُ على رموزٍ نهائيّة — المشغّلُ يرفضُ محوَ رمزٍ حيّ.
         await c.query(
           "update trust_contact_otp set voided_at = $2::timestamptz where account_id = $1::uuid and consumed_at is null and voided_at is null",

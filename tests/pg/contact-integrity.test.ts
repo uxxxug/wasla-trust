@@ -142,6 +142,48 @@ describe.skipIf(!DATABASE_URL)("contact channels and outbox [postgres]", () => {
     expect(await refused("delete from trust_contact_otp where otp_id = $1", [otpId])).toContain("never deleted");
   });
 
+  it("erasure waits for an in-flight issue on the same account (F-13 ordering)", async () => {
+    const accountId = await world.account();
+    const holder = await pool.connect();
+    try {
+      await holder.query("begin");
+      // القفلُ الذي يأخذُه الإصدار (contact-pg.ts issueOtp) — إصدارٌ جارٍ لم يُلتزَم بعد.
+      await holder.query("select pg_advisory_xact_lock(hashtextextended('trust:otp:account:' || $1 || ':' || $2, 0))", [accountId, "phone"]);
+      let settled = false;
+      const erasing = world.contact.erase(accountId).then((r) => {
+        settled = true;
+        return r;
+      });
+      await new Promise((r) => setTimeout(r, 400));
+      expect(settled).toBe(false);
+      await holder.query("commit");
+      expect((await erasing).ok).toBe(true);
+    } finally {
+      holder.release();
+    }
+  });
+
+  it("erasure racing a new code never fails: the issue lock orders them (F-13)", async () => {
+    for (let round = 0; round < 12; round++) {
+      const accountId = await world.account();
+      const first = await world.contact.issue(accountId, { channel: "email", destination: `r${round}-${accountId.slice(0, 6)}@example.org` });
+      if (!first.ok) throw new Error(JSON.stringify(first.error));
+      const [erased, again] = await Promise.all([
+        world.contact.erase(accountId),
+        world.contact.issue(accountId, { channel: "email", destination: `s${round}-${accountId.slice(0, 6)}@example.org` }),
+      ]);
+      expect(erased.ok).toBe(true);
+      const { rows } = await pool.query(
+        "select destination is null as gone, destination_erased_at is not null as stamped, consumed_at is null and voided_at is null as live from trust_contact_otp where account_id = $1",
+        [accountId],
+      );
+      // كلُّ صفٍّ إمّا ممحوٌّ ونهائيّ، وإمّا رمزٌ صدرَ بعدَ المحوِ كاملاً (طلبٌ جديد) — لا نصفَ محو.
+      for (const r of rows) expect(r.gone).toBe(r.stamped);
+      expect(rows.filter((r) => r.stamped && r.live)).toEqual([]);
+      expect(rows.filter((r) => !r.stamped).length).toBeLessThanOrEqual(again.ok ? 1 : 0);
+    }
+  });
+
   it("refuses erasure of a live code, erasure that touches anything else, and a half-erased row (F-13)", async () => {
     const accountId = await world.account();
     const issued = await world.contact.issue(accountId, { channel: "email", destination: `${accountId.slice(0, 8)}@example.com` });
