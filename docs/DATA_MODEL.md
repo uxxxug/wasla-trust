@@ -131,6 +131,21 @@ Core وحدَه، لا عبرَ هذا العمود.
   و`tests/conformance/outbox-ops.test.ts`.
 - لا تراجعَ آليّ: `drop table trust_outbox_requeue` يُسقطُ سجلَّ القرارات، ويُعادُ تعريفُ مشغّلِ `0008` يدويّاً.
 
+### ١.٨ `0010_contact_erasure.sql` (محوُ قنواتِ الاتّصال، F-13، 2026-12-15)
+
+- `trust_contact_otp`:
+  - عمودٌ جديد `destination_erased_at`.
+  - `destination` و`destination_hash` صارا يقبلانِ `null`.
+  - قيدُ `trust_contact_otp_erasure_ck`: إمّا صفٌّ غيرُ ممحوٍّ بوجهةٍ وتجزئة، وإمّا ممحوٌّ بلا وجهةٍ ولا تجزئة، وتلميحُه `[erased]`، وهوَ نهائيّ (مستهلَكٌ أو ملغى).
+- `trust_contact_otp_guard` يُعادُ تعريفُه باستثناءٍ واحد هوَ المحو:
+  - على رمزٍ نهائيٍّ فقط: محوُ رمزٍ حيٍّ مرفوض.
+  - يمسُّ الوجهةَ وتجزئتَها وتلميحَها وختمَ المحوِ وحدَها، وغيرُها ⇒ «erasure clears the destination and nothing else».
+  - الممحوُّ نهائيٌّ لا يُعدَّل. الحذفُ مرفوضٌ كما كان، وبقيّةُ قواعدِ `0007` حرفيّاً.
+- `trust_contact_channel` بلا مشغّل، فمحوُه حذفُ صفوفِ الحساب.
+- الكتابةُ: `eraseAccount` في `src/verification/contact-pg.ts`. في معاملةٍ واحدة: إلغاءُ الحيّ ثمّ المحوُ ثمّ حذفُ القنوات.
+- مختبَرٌ في `tests/pg/contact-integrity.test.ts` (اختباران) و`tests/pg/schema.test.ts` و`tests/contact-http.test.ts`.
+- لا تراجعَ آليّ: الوجهاتُ الممحوّةُ لا تُستعاد (هذا هوَ المقصود).
+
 ## ٣. مخزنُ PostgreSQL
 
 `src/trust/store/pg.ts` (`createPgTrustStore(pool)`) **عاملٌ منذ TR-3** ويحلُّ محلَّ المحوِّلِ الموروثِ الذي كان ينادي
