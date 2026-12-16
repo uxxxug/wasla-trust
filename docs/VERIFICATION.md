@@ -135,5 +135,5 @@ withdrawn                                                            expired ◀
   التغيير Trust طرفٌ في عقدِ Core `POST /v1/account-links/erase` (Core #153، ADR 0035): المحوُ الإداريُّ يفتحُ صفّاً
   في `trust_core_erasure` ثمّ يطلبُ من Core محوَ الأساس (`src/verification/core-erasure.ts`)، ويعيدُ الحالةَ كما هي.
   `retained`/`pending`/`failed` **ليست** محواً؛ `complete` وحدَه. الإعادةُ: `npm run ops:core-erasure-retry` (مجدوَلة).
-  **لم يُثبَت:** التشغيلُ ضدَّ Core حقيقيّ (#153 غيرُ مدموج، وتثبيتُ Core في `contracts/core-pin.json` لا يشملُه)،
-  ولا جدولةَ منشورة.
+  ضدَّ Core حقيقيّ عندَ `38d4275` (دمجُ #153، التثبيتُ في `contracts/core-pin.json`): `tests/core-live/core-erasure.test.ts`.
+  **لم يُثبَت:** الاحتجازُ `retained` أمامَ منتجٍ آخرَ حقيقيّ، ولا جدولةَ منشورة.
