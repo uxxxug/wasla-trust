@@ -3,7 +3,8 @@
  *   وأنَّ كلَّ قراءةٍ للدليلِ مسجَّلةٌ قبلَ إعادتِه. كلُّ رفضٍ هنا يجبُ ألّا يكتبَ شيئاً.
  * الحالة: منفَّذ.
  */
-import { expect, it } from "vitest";
+import { randomUUID, randomBytes } from "node:crypto";
+import { describe, expect, it } from "vitest";
 import { verificationConformance, type VerificationWorld } from "./verification-backends.js";
 import type { Principal } from "../../src/verification/service.js";
 
@@ -25,6 +26,18 @@ async function caseInReview(w: VerificationWorld): Promise<{ subject: Principal;
 
 async function logLength(w: VerificationWorld, id: string): Promise<number> {
   return value(await w.store.decisionLog(id)).length;
+}
+
+/**
+ * المعرّفاتُ العشوائيّةُ في الطابور، تُطبَّعُ قبلَ تأكيداتِ «لا يتسرّب» حتّى لا تُطابِقَ أرقامُها
+ * قيمةَ الدليل: UUID (القضيّةُ والحسابات)، و`provider_ref` (`tkyc_` + 24 خانةً من sha256
+ * مرجعِ القضيّة، `src/verification/kyc.ts:59`). لا شيءَ غيرُهما يتغيّرُ بينَ تشغيلٍ وآخر.
+ */
+const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
+const PROVIDER_REF = /tkyc_[0-9a-f]{24}/g;
+
+function forLeakCheck(json: string): string {
+  return json.replace(UUID, "<uuid>").replace(PROVIDER_REF, "<provider_ref>");
 }
 
 verificationConformance("verification authorization", (backend) => {
@@ -128,12 +141,12 @@ verificationConformance("verification authorization", (backend) => {
       [admin.account_id, "admin_audit"],
       [subject.account_id, "subject_self"],
     ]);
-    // الطابورُ لا يحملُ الدليل. يُبحَثُ عن قيمِ الدليلِ نفسِها لا عن أرقامٍ عارية:
-    // `not.toContain("4321")` فشلَ على main `128647ba` (الشوط 49749170901) لأنَّ
-    // UUID عشوائيّاً في الطابورِ احتوى «4321»، والطابورُ لم يحملِ الدليل.
-    const queue = JSON.stringify(value(await w.service.queue(admin, {})));
-    expect(queue).not.toContain(`"${EVIDENCE.document_last4}"`);
-    expect(queue).not.toContain("P0004321");
+    // الطابورُ لا يحملُ الدليل. تُستبدَلُ المعرّفاتُ العشوائيّةُ أوّلاً ثمَّ يبقى التأكيدُ
+    // الأصليُّ كاملاً: لا تظهرُ «4321» في أيِّ مكانٍ، مقتبسةً أو مقنّعةً («****4321»)
+    // أو مدمجة. فشلَ التأكيدُ على main `128647ba` (الشوط 49749170901) لأنَّ UUID
+    // عشوائيّاً احتوى «4321»؛ العلاجُ تطبيعُ المعرّفات، لا تخفيفُ الكاشف.
+    const queue = forLeakCheck(JSON.stringify(value(await w.service.queue(admin, {}))));
+    expect(queue).not.toContain("4321");
     expect(queue).not.toContain("document_last4");
     expect(queue).not.toContain(EVIDENCE.document_type);
   });
@@ -159,5 +172,40 @@ verificationConformance("verification authorization", (backend) => {
     expect(report.backlog.waiting).toBeGreaterThanOrEqual(1);
     expect(report.counts.some((r) => r.kind === "identity" && r.status === "pending_review")).toBe(true);
     expect(value(await w.service.verifyDecisionChain(admin)).ok).toBe(true);
+  });
+});
+
+// الكاشفُ نفسُه، بقيمٍ ثابتة: التطبيعُ يُزيلُ المعرّفاتِ العشوائيّةَ فقط ولا يُخفي الدليلَ بأيِّ صيغة.
+describe("the queue leak check", () => {
+  const leaks = [
+    ["full", '{"document_last4":"4321"}'],
+    ["quoted value", '{"note":"4321"}'],
+    ["masked", '{"note":"****4321"}'],
+    ["embedded", '{"note":"doc 4321 JO"}'],
+    ["next to an id", `{"case_id":"${randomUUID()}","note":"x4321"}`],
+  ] as const;
+  for (const [name, json] of leaks) {
+    it(`still sees a ${name} leak after normalizing ids`, () => {
+      expect(forLeakCheck(json)).toContain("4321");
+    });
+  }
+
+  it("finds nothing in a clean queue row", () => {
+    const clean = `{"case_id":"${randomUUID()}","provider_ref":"tkyc_${randomBytes(12).toString("hex")}","has_evidence":true}`;
+    expect(forLeakCheck(clean)).not.toContain("4321");
+  });
+
+  it("is stable: 100000 random ids never trip it once normalized", () => {
+    let raw = 0;
+    let tripped = 0;
+    for (let i = 0; i < 100_000; i += 1) {
+      const row = `{"case_id":"${randomUUID()}","provider_ref":"tkyc_${randomBytes(12).toString("hex")}"}`;
+      if (row.includes("4321")) raw += 1;
+      if (forLeakCheck(row).includes("4321")) tripped += 1;
+    }
+    expect(tripped).toBe(0);
+    // The premise: without normalizing, random ids contain «4321» about 80 times in
+    // 100000 rows (52 positions × 1/65536 each), so zero would mean the ids changed shape.
+    expect(raw).toBeGreaterThan(0);
   });
 });
