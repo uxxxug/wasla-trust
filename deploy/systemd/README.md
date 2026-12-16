@@ -12,7 +12,7 @@
 **ملفُّ البيئة** `/etc/wasla-trust/outbox-relay.env` (يملكُه root، `0600`):
 
 ```
-DATABASE_URL=postgres://…/wasla_trust
+DATABASE_URL=postgres://wasla_trust_app:…@127.0.0.1/wasla_trust   # دورُ التشغيلِ لا المالك (deploy/postgres/README.md)
 TRUST_OUTBOX_RELAY=on
 TRUST_CORE_EVENTS_URL=https://core.example.internal
 TRUST_CORE_SERVICE_TOKEN=…            # اعتمادُ خدمةِ Trust في Core (service_name=wasla-trust)
