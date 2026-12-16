@@ -118,6 +118,9 @@ node tools/schema-drift/drift.mjs --root …      # فحصُ التباعُد؛ 
 القاعدة: **التخطّي هناك فشل، لا نجاحٌ صامت.** وكذلكَ `tests/core-live`: يُتخطّى بلا `CORE_LIVE_URL`، ويُفشِلُه `TRUST_REQUIRE_CORE_LIVE=1` الذي يضبطُه `up.sh` في وظيفةِ CI. وكلُّ ملفٍّ على القاعدةِ يعملُ في مخطّطٍ عشوائيٍّ يُحذَفُ بعدَه
 (`tests/pg/harness.ts`)، فلا يلمسُ بياناتٍ أخرى.
 
+**فصلُ الأدوار (S-17، 2026-12-16):** `tests/pg/runtime-roles.test.ts` يحتاجُ `DATABASE_URL` **لدورٍ خارق** (CI: `postgres`)، لأنّه يُنشئُ قاعدتَين خاصّتَين به، `<db>_rr_fresh` و`<db>_rr_existing`، ويحذفُهما في آخرِه. ويضبطُ دخولَ `wasla_trust_owner` و`wasla_trust_app` بكلمةِ مرورٍ عشوائيّة، ثمّ يعيدُهما `NOLOGIN` في النهاية. يُتخطّى بلا قاعدة، ويفشلُ مع `TRUST_REQUIRE_DATABASE=1`. محتواه: صفاتُ الدورَين، والملكيّة، والأذونُ في الكتالوج، والخادمُ الحقيقيُّ وأدواتُ `ops` بدورِ التشغيل، و`42501` لـ`TRUNCATE` على كلِّ جدولٍ ولـ`DDL`/الزناد/`session_replication_role`/الجداولِ المؤقّتة/كتابةِ سجلِّ الهجرات، والمنحُ الافتراضيُّ لجدولٍ لاحق، وإعادةُ السكربت. الأدوارُ على مستوى العنقود، فلا يُشغَّلُ اختباران منه على عنقودٍ واحدٍ في الوقتِ نفسِه.
+`DATABASE_URL=postgres://postgres:…@127.0.0.1:5432/trust TRUST_REQUIRE_DATABASE=1 npx vitest run tests/pg/runtime-roles.test.ts`
+
 **تشغيلُ `tests/core-live` محلّيّاً على PostgreSQL مشترك:** `up.sh` يحذفُ قاعدتَيه ويعيدُ إنشاءَهما، فاسماهما قابلانِ للضبطِ
 بـ`CORE_LIVE_DB_PREFIX` (افتراضيُّه `trust_core_live`، ويُنشئُ `<prefix>` لـCORE و`<prefix>_trust` لـTrust؛ `[a-z0-9_]+` فقط)،
 والمنفذانِ بـ`CORE_LIVE_PORT` و`TRUST_RECEIVER_PORT`. CI يبقى على الافتراضيّ. مثال:
