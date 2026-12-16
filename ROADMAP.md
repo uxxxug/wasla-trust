@@ -23,6 +23,7 @@
 
 ## السجلّ
 
+- 2026-12-16 · بوّابات (Trust، F-07c) · **الخطوةُ 1 من 2 لتصحيحِ مرجعِ المستودعِ المنقول (أُعيدَ تأسيسُها فوقَ Merge Queue #96/#97):** ثلاثُ بصماتٍ في `tools/doc-gate/WORKFLOW_PINS.json` لـ`ci.yml` (`fa9581d1…`) و`doc-gate.yml` (`7b6b2d9d…`) و`doc-gate-integrity.yml` (`645eccb0…`) محسوبةٌ على بايتاتِ ملفّاتِ #97 بعدَ استبدالِ `uxxxug/wasla-core` ← `waslah-app/core` و`uxxxug/wasla-move-pro` ← `waslah-app/move-pro`. حُذِفَت بصمتا `3466a8e7…` و`ff699823…` (نسخةُ ما قبلَ الطابور، لم تُدمَج قطّ) لأنّهما كانتا ستسمحانِ بسيرِ عملٍ بلا `merge_group`. الالتزاماتُ المثبَّتةُ لم تتغيّر. التفصيلُ في `tools/doc-gate/README.md`.
 - 2026-12-16 · بوّابات CI (Merge Queue، الخطوة ٢ من ٢) · **`merge_group` في `ci.yml` و`doc-gate.yml`، والفاحصُ 1.3.0:** الوظائفُ الأربعُ المطلوبةُ و`doc-gate`/`doc-gate-selftest` تعملُ على التزامِ مجموعةِ الدمج؛ `doc-gate` يحكمُ على `merge_group.base_sha..head_sha` بجسمِ الطلبِ المصطفِّ الحاليّ؛ الفاحصُ يقبلُ `merge_group` لرأسِ طابورٍ وحدَه. `node --test tools/doc-gate/` = 79 ناجحًا. الطابورُ غيرُ مُفعَّلٍ في الـRuleset.
 
 - 2026-12-16 · حوكمةٌ (Trust) · **اعتمادُ بصمةِ `ci.yml` لتحديثِ تثبيتِ Core إلى `38d4275` (خطوة 1/2)**: تُضافُ إلى `tools/doc-gate/WORKFLOW_PINS.json` البصمةُ `fc266f9b…` لملفٍّ يغيّرُ سطرَين فقط (`WASLA_CORE_SHA` ومصدرُ Core في انحرافِ المخطَّط) من `0453cb3` إلى `38d4275` (دمجُ CORE #153: محوُ أساسِ الربطِ الذي يستدعيه Trust في #100، ADR 0035). محلّيًّا (PostgreSQL 18.7): `tests/core-live` 36 ناجحًا و1 متخطّى ضدَّ CORE `38d4275`، والمجموعةُ 546 ناجحًا، والانحرافُ 0 جديد. الخطوةُ 2 (#100) تغيّرُ الملفّ.
