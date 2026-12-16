@@ -23,6 +23,7 @@
 
 ## السجلّ
 
+- 2026-12-16 · بوّابات CI (Merge Queue، الخطوة ٢ من ٢) · **`merge_group` في `ci.yml` و`doc-gate.yml`، والفاحصُ 1.3.0:** الوظائفُ الأربعُ المطلوبةُ و`doc-gate`/`doc-gate-selftest` تعملُ على التزامِ مجموعةِ الدمج؛ `doc-gate` يحكمُ على `merge_group.base_sha..head_sha` بجسمِ الطلبِ المصطفِّ الحاليّ؛ الفاحصُ يقبلُ `merge_group` لرأسِ طابورٍ وحدَه. `node --test tools/doc-gate/` = 79 ناجحًا. الطابورُ غيرُ مُفعَّلٍ في الـRuleset.
 - 2026-12-16 · بوّابات CI (Merge Queue، الخطوة ١ من ٢) · **اعتمادُ بصماتِ دعمِ `merge_group`:** `WORKFLOW_PINS.json` يعتمدُ بايتاتِ الخطوةِ ٢ لـ`ci.yml` و`doc-gate.yml` والفاحصِ 1.3.0 (ثلاثةُ ملفّات). لا يتغيّرُ سلوكٌ في هذا الطلب، ولا يُفعَّلُ الطابورُ في الـRuleset. التصميم: `tools/doc-gate/README.md` (الفاحصُ 1.3.0).
 - 2026-12-16 · خصوصيّة/بيانات (Trust، متابعةُ #90) · **ثلاثُ فجواتٍ بعدَ F-13 مُسجَّلةٌ لا مُعالَجة:**
   - Core يحفظُ الوجهةَ الخامَ في `account_link.basis_external_id` ولا يمحوها محوُ Trust (`core-links.ts:316`).
