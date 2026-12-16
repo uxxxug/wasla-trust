@@ -135,6 +135,10 @@ node tools/schema-drift/drift.mjs --root …      # فحصُ التباعُد؛ 
 | `Real browser (Issue 36)` | البصمةُ `090a2d37…` (#57، خطوة 1/2) والملفُّ في الخطوةِ 2: Chromium حقيقيٌّ ضدَّ الخادمِ المبنيِّ في وضعِ التطوير: أوّلُ رسمٍ على Slow 4G (حاجزٌ FCP ≤ 1800 · LCP ≤ 2500، حدودُ MOVE Pro) و3G (قياسٌ وشرطُ حياة)، وانقطاعٌ ثمّ «أعِدِ المحاولة» مرّةً واحدة، وaxe WCAG 2 AA في الوضعين. تصيرُ فحصًا مطلوبًا بعدَ أوّلِ نجاحٍ لها |
 | `doc-gate` / `doc-gate-selftest` | بوّابةُ التوثيق (`docs/governance/GOVERNANCE.md`) |
 
+**2026-12-16 (F-07c، الخطوة 2):** سيرُ العملِ يجلبُ Core وMove Pro بالأسماءِ الحاليّةِ للمستودعَين المنقولَين
+(`waslah-app/core` و`waslah-app/move-pro`) بدلَ `uxxxug/wasla-core` و`uxxxug/wasla-move-pro`؛ الـcommitاتُ المثبَّتةُ لم تتغيّر.
+واختبارُ `tests/core-pin.test.ts` يطابقُ سطرَ `fetch core waslah-app/core <sha>` الجديدَ في `ci.yml`، فيفشلُ إن عادَ الاسمُ القديم.
+
 ## ٥. تطبيقُ Flutter (`.github/workflows/flutter-apps.yml`)
 
 يعملُ عندَ تغييرِ `apps/flutter/**` أو سيرِ العملِ نفسِه. سبعُ وظائف: تحليلٌ واختباراتُ وحدةٍ وواجهة، ثمّ لكلِّ منصّةٍ
