@@ -151,6 +151,27 @@ verificationConformance("verification authorization", (backend) => {
     expect(queue).not.toContain(EVIDENCE.document_type);
   });
 
+  // In-suite mutation: the same pipeline over the real queue output of this backend, with a
+  // masked/embedded copy of the evidence injected into a real row, must trip the check.
+  // If forLeakCheck ever erased the value itself (or the assertion were narrowed back to a
+  // quoted "4321"), these cases would pass silently; here they must be seen.
+  it("the queue leak check trips on a real queue row carrying the evidence in any form", async () => {
+    const w = await backend.world();
+    const { id, reviewer } = await caseInReview(w);
+    value(await w.service.assign(reviewer, id, {}));
+    const admin = await w.account("admin");
+    const rows = value(await w.service.queue(admin, {}));
+    expect(rows.length).toBeGreaterThan(0);
+    const last4 = EVIDENCE.document_last4;
+    for (const leak of [`****${last4}`, `doc ${last4} JO`, last4, `x${last4}`]) {
+      const mutated = rows.map((r, i) => (i === 0 ? { ...r, note: leak } : r));
+      const seen = forLeakCheck(JSON.stringify(mutated));
+      expect(seen, `leak form ${JSON.stringify(leak)} must stay visible`).toContain(last4);
+    }
+    // And the clean, normalized output of the same rows does not.
+    expect(forLeakCheck(JSON.stringify(rows))).not.toContain(last4);
+  });
+
   it("validates queue filters and caps the page", async () => {
     const w = await backend.world();
     const reviewer = await w.account("reviewer");
