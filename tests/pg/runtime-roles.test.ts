@@ -19,6 +19,7 @@ import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { bootFromEnv } from "../../src/http/boot.js";
 import { bootstrapAdminMain } from "../../src/ops/bootstrap-admin.js";
+import { outboxRequeueMain } from "../../src/ops/outbox-requeue.js";
 import { outboxStatusMain } from "../../src/ops/outbox-status.js";
 import { verificationMaintenanceMain } from "../../src/ops/verification-maintenance.js";
 import { DATABASE_URL, REQUIRE_DATABASE, loadMigrate } from "./harness.js";
@@ -282,6 +283,29 @@ describe.skipIf(!run)("runtime roles [postgres]", () => {
     expect(results.filter(([, code]) => code !== "42501")).toEqual([]);
     // The runtime still reads the ledger (status checks).
     expect(await attempt(app, "select count(*) from trust_schema_migrations")).toBe("00000");
+  });
+
+  it("row-level append-only guards still fire for the runtime role (UPDATE/DELETE refused after a real INSERT)", async () => {
+    const app = dbs.fresh.app;
+    const row = `insert into trust_verification_access (case_id, subject_account_id, actor_account_id, purpose, fields, at)
+      values (gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), 'review', array['document_type'], now())`;
+    // The INSERT itself is allowed (DML), so the refusal below is the trigger, not a missing grant.
+    expect(await attempt(app, row)).toBe("00000");
+    expect(await attempt(app, `${row}; update trust_verification_access set purpose = 'admin_audit'`)).toBe("P0001");
+    expect(await attempt(app, `${row}; delete from trust_verification_access`)).toBe("P0001");
+    // The runtime cannot switch the guard off first (not owner, not superuser).
+    expect(await attempt(app, `alter table trust_verification_access disable trigger trust_verification_access_append_only`)).toBe("42501");
+  });
+
+  it("outbox-requeue runs as the runtime role and reaches the store (unknown event is refused, not a store failure)", async () => {
+    const lines: string[] = [];
+    const code = await outboxRequeueMain(
+      { DATABASE_URL: dbs.fresh.appUrl },
+      ["--event", "00000000-0000-4000-8000-000000000000", "--actor", "rr-test", "--reason", "runtime role probe"],
+      { out: (l) => lines.push(l), errOut: (l) => lines.push(l) },
+    );
+    expect(code).toBe(4);
+    expect(lines.join("\n")).not.toContain("outbox store unavailable");
   });
 
   it("the migration owner is refused session_replication_role but CAN disable its own triggers (the residual owner boundary)", async () => {
