@@ -9,6 +9,9 @@ on:
   push:
     branches: [main]
   pull_request:
+  # Merge Queue (owner directive §9): the same four required jobs on the merge-group commit.
+  merge_group:
+    types: [checks_requested]
 
 permissions:
   contents: read

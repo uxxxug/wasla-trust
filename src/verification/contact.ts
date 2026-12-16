@@ -199,16 +199,30 @@ export interface ContactStore {
     readonly matches: (codeHash: string) => boolean;
   }): Promise<Result<AttemptOutcome, ContactStoreFailure>>;
   channels(accountId: string): Promise<Result<readonly VerifiedChannel[], ContactStoreFailure>>;
+  /**
+   * محوُ قنواتِ الحسابِ لصاحبِها (F-13، `0010`) في معاملةٍ واحدة: يُلغي الرمزَ الحيّ، ثمّ يمحو الوجهةَ وتجزئتَها من كلِّ
+   * رموزِه (`destination_hint` ← `[erased]`)، ثمّ يحذفُ قنواتِه الموثَّقة. متكرّرٌ بأمان: الممحوُّ لا يُعدُّ ثانية.
+   */
+  eraseAccount(accountId: string, at: string): Promise<Result<{ readonly channels: number; readonly codes: number }, ContactStoreFailure>>;
 }
+
+/** الصفُّ كما يُحفَظ: بعدَ المحوِ تصيرُ الوجهةُ وتجزئتُها `null`. */
+export type StoredOtpRow = Omit<OtpRow, "destination" | "destination_hash"> & {
+  readonly destination: string | null;
+  readonly destination_hash: string | null;
+  readonly destination_erased_at: string | null;
+};
+
+export const ERASED_HINT = "[erased]";
 
 const clone = <T>(v: T): T => (v === null || v === undefined ? v : (JSON.parse(JSON.stringify(v)) as T));
 
 export interface MemoryContactStore extends ContactStore {
-  readonly otps: () => readonly OtpRow[];
+  readonly otps: () => readonly StoredOtpRow[];
 }
 
 export function createMemoryContactStore(): MemoryContactStore {
-  const otps = new Map<string, OtpRow>();
+  const otps = new Map<string, StoredOtpRow>();
   const channels = new Map<string, VerifiedChannel>();
   return {
     otps: () => [...otps.values()].map(clone),
@@ -223,7 +237,7 @@ export function createMemoryContactStore(): MemoryContactStore {
           otps.set(o.otp_id, { ...o, voided_at: row.created_at });
         }
       }
-      otps.set(row.otp_id, clone(row));
+      otps.set(row.otp_id, { ...clone(row), destination_erased_at: null });
       return ok("issued");
     },
     async voidOtp(otpId, at) {
@@ -246,7 +260,7 @@ export function createMemoryContactStore(): MemoryContactStore {
       const channel: VerifiedChannel = {
         account_id: o.account_id,
         channel: o.channel,
-        destination: o.destination,
+        destination: o.destination!,
         destination_hint: o.destination_hint,
         verified_at: at,
         otp_id: o.otp_id,
@@ -261,6 +275,23 @@ export function createMemoryContactStore(): MemoryContactStore {
           .sort((a, b) => (a.channel < b.channel ? -1 : 1))
           .map(clone),
       );
+    },
+    async eraseAccount(accountId, at) {
+      let codes = 0;
+      let removed = 0;
+      for (const o of [...otps.values()]) {
+        if (o.account_id !== accountId || o.destination_erased_at !== null) continue;
+        const final = o.consumed_at !== null || o.voided_at !== null ? o : { ...o, voided_at: at };
+        otps.set(o.otp_id, { ...final, destination: null, destination_hash: null, destination_hint: ERASED_HINT, destination_erased_at: at });
+        codes++;
+      }
+      for (const [key, c] of [...channels.entries()]) {
+        if (c.account_id === accountId) {
+          channels.delete(key);
+          removed++;
+        }
+      }
+      return ok({ channels: removed, codes });
     },
   };
 }
@@ -305,6 +336,8 @@ export interface ContactService {
   exportChannels(accountId: string): Promise<Result<readonly (ChannelView & { readonly destination: string })[], ContactFailure>>;
   /** يعيدُ محاولةَ اعتمادِ قضيّةِ `account` لقناةٍ موثَّقةٍ سلفاً (إن تعذّرَ الاعتمادُ بعدَ الاستهلاك). متكرّرٌ بأمان. */
   approve(accountId: string): Promise<Result<LevelView, ContactFailure>>;
+  /** محوُ قنواتِ الحسابِ ورموزِه لصاحبِ البيانات (F-13). يُستدعى من مسارِ المحوِ الإداريِّ بعدَ محوِ القضايا. */
+  erase(accountId: string): Promise<Result<{ readonly channels: number; readonly codes: number }, ContactFailure>>;
 }
 
 export interface ContactServiceOptions {
@@ -430,6 +463,12 @@ export function createContactService(options: ContactServiceOptions): ContactSer
     async exportChannels(accountId) {
       const rows = await store.channels(accountId);
       return rows.ok ? ok(rows.value.map((r) => ({ ...view(r), destination: r.destination }))) : fail("CONTACT_STORE_UNAVAILABLE");
+    },
+
+    async erase(accountId) {
+      if (!UUID.test(accountId)) return fail("INVALID_REQUEST");
+      const erased = await store.eraseAccount(accountId.toLowerCase(), now().toISOString());
+      return erased.ok ? ok(erased.value) : fail("CONTACT_STORE_UNAVAILABLE");
     },
 
     async approve(accountId) {
