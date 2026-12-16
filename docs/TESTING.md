@@ -122,6 +122,8 @@ node tools/schema-drift/drift.mjs --root …      # فحصُ التباعُد؛ 
 والمنفذانِ بـ`CORE_LIVE_PORT` و`TRUST_RECEIVER_PORT`. CI يبقى على الافتراضيّ. مثال:
 `CORE_LIVE_DB_PREFIX=me_cl CORE_LIVE_PORT=18190 TRUST_RECEIVER_PORT=18543 CORE_DIR=… PG_ADMIN_URL=… bash scripts/ci/core-live/up.sh`.
 
+**تأكيداتُ «لا يتسرّب»:** يُبحَثُ عن قيمةِ الحقلِ الحسّاسِ نفسِها مقتبسةً (`"4321"`) أو عن اسمِ الحقل، لا عن أرقامٍ عاريةٍ داخلَ JSON يحملُ معرّفاتٍ عشوائيّة. `not.toContain("4321")` على طابورِ التحقّق فشلَ على main `128647ba` (الشوط 49749170901) لأنَّ UUID احتوى «4321»، والدليلُ لم يتسرّب.
+
 **نظافةُ المستودع:** `tests/repo-hygiene.test.ts` يُفشِلُ إيداعَ `node_modules` (مجلّداً أو رابطاً)، و`test-results/`،
 و`playwright-report/`، و`.core-live/`، و`dist/`، وأيَّ رابطٍ رمزيٍّ إلى مسارٍ مطلقٍ أو خارجَ المستودع (`docs/evidence/README.md`).
 

@@ -128,9 +128,14 @@ verificationConformance("verification authorization", (backend) => {
       [admin.account_id, "admin_audit"],
       [subject.account_id, "subject_self"],
     ]);
-    // الطابورُ لا يحملُ الدليل.
-    const queue = value(await w.service.queue(admin, {}));
-    expect(JSON.stringify(queue)).not.toContain("4321");
+    // الطابورُ لا يحملُ الدليل. يُبحَثُ عن قيمِ الدليلِ نفسِها لا عن أرقامٍ عارية:
+    // `not.toContain("4321")` فشلَ على main `128647ba` (الشوط 49749170901) لأنَّ
+    // UUID عشوائيّاً في الطابورِ احتوى «4321»، والطابورُ لم يحملِ الدليل.
+    const queue = JSON.stringify(value(await w.service.queue(admin, {})));
+    expect(queue).not.toContain(`"${EVIDENCE.document_last4}"`);
+    expect(queue).not.toContain("P0004321");
+    expect(queue).not.toContain("document_last4");
+    expect(queue).not.toContain(EVIDENCE.document_type);
   });
 
   it("validates queue filters and caps the page", async () => {
