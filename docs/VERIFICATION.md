@@ -131,5 +131,9 @@ withdrawn                                                            expired ◀
 - **المحوُ ليس ذرّيّاً عبرَ الجزأين:** القضايا ثمَّ القنوات في معاملتَين (`src/http/verification-routes.ts:226-238`)،
   وسجلُّ الوصولِ لكلِّ قضيّةٍ وحدَها؛ فمحوٌ جزئيٌّ (503) لا يظهرُ جزئيّاً في التدقيق. الإعادةُ آمنةٌ لأنَّ الجزأين
   متكرّران، لكنَّ الأثرَ الإداريَّ ناقص — مفتوحٌ في `docs/DATA_INVENTORY.md` §٣.
-- **Core يحتفظُ بالوجهةِ الخامِ** في `account_link.basis_external_id` (`src/verification/core-links.ts:316`)، ولا يمحوها
-  محوُ Trust. العلاجُ عبرَ عقدِ Core (ADR) لا من Trust وحدَه — مفتوحٌ في `docs/DATA_INVENTORY.md` §٣.
+- **Core يحتفظُ بالوجهةِ الخامِ** في `account_link.basis_external_id` (`src/verification/core-links.ts:316`). منذ هذا
+  التغيير Trust طرفٌ في عقدِ Core `POST /v1/account-links/erase` (Core #153، ADR 0035): المحوُ الإداريُّ يفتحُ صفّاً
+  في `trust_core_erasure` ثمّ يطلبُ من Core محوَ الأساس (`src/verification/core-erasure.ts`)، ويعيدُ الحالةَ كما هي.
+  `retained`/`pending`/`failed` **ليست** محواً؛ `complete` وحدَه. الإعادةُ: `npm run ops:core-erasure-retry` (مجدوَلة).
+  **لم يُثبَت:** التشغيلُ ضدَّ Core حقيقيّ (#153 غيرُ مدموج، وتثبيتُ Core في `contracts/core-pin.json` لا يشملُه)،
+  ولا جدولةَ منشورة.

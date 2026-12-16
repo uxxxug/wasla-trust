@@ -23,6 +23,13 @@
 
 ## السجلّ
 
+- 2026-12-16 · خصوصيّة/بيانات (Trust ↔ Core #153) · **Trust طرفٌ في محوِ أساسِ ربطِ Core:**
+  - المحوُ الإداريُّ (`POST /v1/admin/verification/subjects/{id}/erase`) يطلبُ بعدَ محوِه المحلّيِّ من Core
+    `POST /v1/account-links/erase {account_id, reason:"subject_erasure"}` بتوكنِ خدمة `wasla-trust`، ويُعيدُ `core_erasure`.
+  - دفترُ `0013_core_erasure_ledger.sql`: `pending|retained|failed|complete`؛ `complete` نهائيٌّ في القاعدة، والأحداثُ
+    إلحاقيّة، ولا عمودَ لقيمةٍ خامّ. 503/شبكة ⇒ `pending` بتراجعٍ أُسّيّ، 429 ⇒ يحترمُ `retry-after`، 401/403 ⇒ `failed`.
+  - الإعادةُ `npm run ops:core-erasure-retry` (آمنةُ التكرارِ والتوازي).
+  - **ما لم يُثبَت:** ضدَّ Core حقيقيّ (#153 غيرُ مدموج؛ التثبيتُ لا يشملُه)، ولا جدولة. مددُ الاستبقاءِ قرارُ مالك.
 - 2026-12-16 · خصوصيّة/بيانات (Trust، متابعةُ #90) · **ثلاثُ فجواتٍ بعدَ F-13 مُسجَّلةٌ لا مُعالَجة:**
   - Core يحفظُ الوجهةَ الخامَ في `account_link.basis_external_id` ولا يمحوها محوُ Trust (`core-links.ts:316`).
   - المحوُ معاملتانِ (قضايا ثمَّ قنوات) والتدقيقُ لكلِّ قضيّةٍ وحدَها، فلا أثرَ لمحوٍ جزئيّ.

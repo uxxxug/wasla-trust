@@ -24,6 +24,8 @@ import { createMemoryVerificationStore } from "../verification/store.js";
 import { createPgVerificationStore } from "../verification/store-pg.js";
 import { kycProviderFromEnv, KycProviderRefused } from "../verification/kyc.js";
 import { createContactService, createMemoryContactStore, otpSecretFromEnv, otpSendersFromEnv, OtpSenderRefused } from "../verification/contact.js";
+import { coreErasureClientFromEnv, createCoreErasureService, createMemoryCoreErasureStore } from "../verification/core-erasure.js";
+import { createPgCoreErasureStore } from "../verification/core-erasure-pg.js";
 import { coreLinksClientFromEnv, CoreLinksConfigRefused, createCoreLinkService, createMemoryCoreLinkStore } from "../verification/core-links.js";
 import { createPgContactStore, createPgCoreLinkStore, writeTrustOutbox } from "../verification/contact-pg.js";
 import { verificationChangedEvent } from "../events/trust-verification.js";
@@ -82,10 +84,12 @@ export function bootFromEnv(
   let senders;
   let otpSecret;
   let coreLinksClient;
+  let coreErasureClient;
   try {
     senders = otpSendersFromEnv(env);
     otpSecret = otpSecretFromEnv(env, senders.email !== null || senders.sms !== null);
     coreLinksClient = coreLinksClientFromEnv(env, fetchImpl);
+    coreErasureClient = coreErasureClientFromEnv(env, fetchImpl);
   } catch (error) {
     if (error instanceof OtpSenderRefused || error instanceof CoreLinksConfigRefused) throw new DevAuthRefused(error.message);
     throw error;
@@ -106,6 +110,12 @@ export function bootFromEnv(
     contact: contactStore,
     links: pool ? createPgCoreLinkStore(pool, { onError: logStoreError("core link") }) : createMemoryCoreLinkStore(),
     core: coreLinksClient,
+  });
+  // Trust's party in Core's erasure: ledger on the database when there is one. Without a Core
+  // client the row stays `pending` (CORE_ERASURE_DISABLED) and is sent by the first configured run.
+  const coreErasure = createCoreErasureService({
+    store: pool ? createPgCoreErasureStore(pool, { onError: logStoreError("core erasure") }) : createMemoryCoreErasureStore(),
+    core: coreErasureClient,
   });
   // حالةُ الصادرِ لمدير: على القاعدةِ وحدَها (الذاكرةُ لا صادرَ دائمَ لها ⇒ 503).
   let outboxStaleAfterMs;
@@ -128,6 +138,7 @@ export function bootFromEnv(
     verification,
     contact,
     coreLinks,
+    coreErasure,
     outboxStaleAfterMs,
     ...(outbox ? { outbox } : {}),
     trustProxy: env.TRUST_TRUSTED_PROXY === "1",

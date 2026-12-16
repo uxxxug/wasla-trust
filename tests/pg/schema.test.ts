@@ -20,6 +20,8 @@ const TABLES = [
   "trust_auth_attempt",
   "trust_contact_channel",
   "trust_contact_otp",
+  "trust_core_erasure",
+  "trust_core_erasure_event",
   "trust_core_link",
   "trust_engagement",
   "trust_identity_verification",
@@ -64,7 +66,7 @@ describe.skipIf(!DATABASE_URL)("trust schema on PostgreSQL", () => {
     return error as { code?: string } | null;
   };
 
-  it("creates exactly the twenty-three trust tables", async () => {
+  it("creates exactly the listed trust tables", async () => {
     const { rows } = await db.client.query(
       "select table_name from information_schema.tables where table_schema = $1 and table_name <> 'trust_schema_migrations' order by 1",
       [db.schema],
@@ -76,7 +78,7 @@ describe.skipIf(!DATABASE_URL)("trust schema on PostgreSQL", () => {
     const migrate = await loadMigrate();
     await migrate(db.client);
     const { rows } = await db.client.query("select version, checksum from trust_schema_migrations order by 1");
-    expect(rows.map((r) => r.version)).toEqual(["0001", "0002", "0003", "0004", "0005", "0006", "0007", "0008", "0009", "0010"]);
+    expect(rows.map((r) => r.version)).toEqual(["0001", "0002", "0003", "0004", "0005", "0006", "0007", "0008", "0009", "0010", "0013"]);
     expect(rows[0].checksum).toMatch(/^[0-9a-f]{64}$/);
   });
 
