@@ -115,6 +115,89 @@ describe.skipIf(!DATABASE_URL)("contact channels and outbox [postgres]", () => {
     ).toContain("trust_contact_otp_one_live");
   });
 
+  it("erases every destination of the account: live code voided, raw value and hash cleared, channels removed (F-13)", async () => {
+    const { accountId, otpId } = await verified();
+    // رمزٌ ثانٍ لوجهةٍ لم تُوثَّق قطّ — هذه بالضبط ما كانَ يبقى خاماً إلى الأبد.
+    const pending = await world.contact.issue(accountId, { channel: "email", destination: `never-${accountId.slice(0, 6)}@example.net` });
+    if (!pending.ok) throw new Error(JSON.stringify(pending.error));
+    const erased = await world.contact.erase(accountId);
+    expect(erased).toEqual({ ok: true, value: { channels: 1, codes: 2 } });
+    const { rows } = await pool.query(
+      "select otp_id::text as otp_id, destination, destination_hash, destination_hint, destination_erased_at, voided_at, consumed_at from trust_contact_otp where account_id = $1 order by created_at",
+      [accountId],
+    );
+    expect(rows).toHaveLength(2);
+    for (const r of rows) {
+      expect(r).toMatchObject({ destination: null, destination_hash: null, destination_hint: "[erased]" });
+      expect(r.destination_erased_at).not.toBeNull();
+    }
+    expect(rows.find((r) => r.otp_id === otpId)!.consumed_at).not.toBeNull();
+    expect(rows.find((r) => r.otp_id === pending.value.otp_id)!.voided_at).not.toBeNull();
+    expect((await pool.query("select 1 from trust_contact_channel where account_id = $1", [accountId])).rows).toEqual([]);
+    expect(await world.contact.exportChannels(accountId)).toEqual({ ok: true, value: [] });
+    expect(JSON.stringify((await pool.query("select * from trust_contact_otp where account_id = $1", [accountId])).rows)).not.toContain("@example.");
+    // متكرّرٌ بأمان، والممحوُّ نهائيّ، والحذفُ ما زالَ مرفوضاً.
+    expect(await world.contact.erase(accountId)).toEqual({ ok: true, value: { channels: 0, codes: 0 } });
+    expect(await refused("update trust_contact_otp set destination_hint = 'x***' where otp_id = $1", [otpId])).toContain("erased row is final");
+    expect(await refused("delete from trust_contact_otp where otp_id = $1", [otpId])).toContain("never deleted");
+  });
+
+  it("erasure waits for an in-flight issue on the same account (F-13 ordering)", async () => {
+    const accountId = await world.account();
+    const holder = await pool.connect();
+    try {
+      await holder.query("begin");
+      // القفلُ الذي يأخذُه الإصدار (contact-pg.ts issueOtp) — إصدارٌ جارٍ لم يُلتزَم بعد.
+      await holder.query("select pg_advisory_xact_lock(hashtextextended('trust:otp:account:' || $1 || ':' || $2, 0))", [accountId, "phone"]);
+      let settled = false;
+      const erasing = world.contact.erase(accountId).then((r) => {
+        settled = true;
+        return r;
+      });
+      await new Promise((r) => setTimeout(r, 400));
+      expect(settled).toBe(false);
+      await holder.query("commit");
+      expect((await erasing).ok).toBe(true);
+    } finally {
+      holder.release();
+    }
+  });
+
+  it("erasure racing a new code never fails: the issue lock orders them (F-13)", async () => {
+    for (let round = 0; round < 12; round++) {
+      const accountId = await world.account();
+      const first = await world.contact.issue(accountId, { channel: "email", destination: `r${round}-${accountId.slice(0, 6)}@example.org` });
+      if (!first.ok) throw new Error(JSON.stringify(first.error));
+      const [erased, again] = await Promise.all([
+        world.contact.erase(accountId),
+        world.contact.issue(accountId, { channel: "email", destination: `s${round}-${accountId.slice(0, 6)}@example.org` }),
+      ]);
+      expect(erased.ok).toBe(true);
+      const { rows } = await pool.query(
+        "select destination is null as gone, destination_erased_at is not null as stamped, consumed_at is null and voided_at is null as live from trust_contact_otp where account_id = $1",
+        [accountId],
+      );
+      // كلُّ صفٍّ إمّا ممحوٌّ ونهائيّ، وإمّا رمزٌ صدرَ بعدَ المحوِ كاملاً (طلبٌ جديد) — لا نصفَ محو.
+      for (const r of rows) expect(r.gone).toBe(r.stamped);
+      expect(rows.filter((r) => r.stamped && r.live)).toEqual([]);
+      expect(rows.filter((r) => !r.stamped).length).toBeLessThanOrEqual(again.ok ? 1 : 0);
+    }
+  });
+
+  it("refuses erasure of a live code, erasure that touches anything else, and a half-erased row (F-13)", async () => {
+    const accountId = await world.account();
+    const issued = await world.contact.issue(accountId, { channel: "email", destination: `${accountId.slice(0, 8)}@example.com` });
+    if (!issued.ok) throw new Error("issue failed");
+    const live = issued.value.otp_id;
+    const erase = "set destination = null, destination_hash = null, destination_hint = '[erased]', destination_erased_at = now()";
+    expect(await refused(`update trust_contact_otp ${erase} where otp_id = $1`, [live])).toContain("only a consumed or voided code is erased");
+    await pool.query("update trust_contact_otp set voided_at = now() where otp_id = $1", [live]);
+    expect(await refused(`update trust_contact_otp ${erase}, code_hash = repeat('0', 64) where otp_id = $1`, [live])).toContain("nothing else");
+    expect(await refused("update trust_contact_otp set destination = null, destination_erased_at = now(), destination_hint = '[erased]' where otp_id = $1", [live])).toContain("nothing else");
+    expect(await refused("update trust_contact_otp set destination = null where otp_id = $1", [live])).toContain("immutable");
+    await pool.query(`update trust_contact_otp ${erase} where otp_id = $1`, [live]);
+  });
+
   it("keeps trust_outbox append-only except one published_at stamp", async () => {
     const { accountId } = await verified();
     const { rows } = await pool.query("select event_id::text as id from trust_outbox where entity_id = $1", [accountId]);

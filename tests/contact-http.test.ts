@@ -18,6 +18,7 @@ import { createCoreLinkService, createMemoryCoreLinkStore } from "../src/verific
 const PASSWORD = "a-long-enough-password";
 const email = createFakeOtpSender("email");
 let server: Server;
+let trustStore: ReturnType<typeof createMemoryTrustStore>;
 let bare: Server;
 let base = "";
 let bareBase = "";
@@ -31,6 +32,7 @@ async function listen(s: Server): Promise<string> {
 
 beforeAll(async () => {
   const store = createMemoryTrustStore();
+  trustStore = store;
   const accounts = createAccountService({ store, deliverRecovery: () => undefined });
   const verification = createVerificationService({
     store: createMemoryVerificationStore(),
@@ -110,6 +112,24 @@ describe("contact channel HTTP (TR-10)", () => {
     expect(exported.body!.core_link).toMatchObject({ status: "not_linked", review_owner: "wasla-core", grants_permissions: false });
     expect(exported.text).not.toContain(code);
     expect(exported.text).not.toMatch(/code_hash|destination_hash/);
+  });
+
+  it("admin erase also erases the subject's contact channels and codes (F-13); the response counts them", async () => {
+    const reg = await call("POST", "/v1/auth/register", undefined, { email: "erase-me@example.com", password: PASSWORD });
+    const t = reg.body!.token as string;
+    const id = reg.body!.account.account_id as string;
+    const issued = await call("POST", "/v1/verification/contact/otp", t, { channel: "email", destination: "erase-me@example.com" });
+    expect((await call("POST", "/v1/verification/contact/otp/confirm", t, { otp_id: issued.body!.otp_id, code: email.sent.at(-1)!.code })).status).toBe(200);
+    await call("POST", "/v1/verification/contact/otp", t, { channel: "email", destination: "other@example.org" });
+    const admin = await call("POST", "/v1/auth/register", undefined, { email: "erase-admin@example.com", password: PASSWORD });
+    const adminId = admin.body!.account.account_id as string;
+    expect(
+      (await trustStore.updateAccount({ accountId: adminId, role: "admin", at: new Date(), audit: { event: "account.role_changed", account_id: adminId, actor_account_id: null, detail: "admin" } })).ok,
+    ).toBe(true);
+    const erased = await call("POST", `/v1/admin/verification/subjects/${id}/erase`, admin.body!.token as string, { reason_code: "subject_request" });
+    expect(erased.status).toBe(200);
+    expect(erased.body).toMatchObject({ contact_channels: 1, contact_codes: 2 });
+    expect((await call("GET", "/v1/verification/contact/channels", t)).body).toEqual({ channels: [] });
   });
 
   it("maps failures to their statuses", async () => {

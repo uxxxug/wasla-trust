@@ -225,7 +225,15 @@ export async function handleVerificationRoute(
   }
   const erase = ERASE.exec(path);
   if (erase !== null && method === "POST") {
-    reply(await verification.erase(p, erase[1]!, await deps.body(request)));
+    const erased = await verification.erase(p, erase[1]!, await deps.body(request));
+    if (!erased.ok || deps.contact === undefined) {
+      reply(erased);
+      return true;
+    }
+    // F-13: المحوُ يشملُ قنواتِ الاتّصالِ ورموزَها. إخفاقُه ⇒ 503 ويُعادُ الطلبُ بأمان (المحوُ متكرّر).
+    const contact = await deps.contact.erase(erase[1]!);
+    if (!contact.ok) send(response, contactStatusOf(contact.error.code), contact.error);
+    else send(response, 200, { cases: erased.value.cases, contact_channels: contact.value.channels, contact_codes: contact.value.codes });
     return true;
   }
   send(response, 404, { code: "not_found" });
