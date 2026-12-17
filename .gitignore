@@ -6,3 +6,6 @@ dist/
 .core-live
 test-results
 playwright-report/
+
+# Local hosting secrets (deploy/trust.env.example)
+deploy/trust.env

@@ -1,0 +1,9 @@
+.git
+node_modules
+dist
+apps
+docs
+tests
+web
+deploy
+*.md
