@@ -179,7 +179,7 @@
 
 | المسار | الجسم | الأجوبة |
 | --- | --- | --- |
-| `POST /v1/verification/contact/otp` | `{channel:"email"\|"phone", destination}` (الهاتفُ E.164) | `202 {otp_id, channel, destination_hint, expires_at}` · `400 INVALID_REQUEST` · `429 RATE_LIMITED` · `503 SENDER_UNAVAILABLE` (لا منفذَ للقناة) |
+| `POST /v1/verification/contact/otp` | `{channel:"email"\|"phone", destination}` (الهاتفُ E.164) | `202 {otp_id, channel, destination_hint, expires_at}` · `400 INVALID_REQUEST` · `429 RATE_LIMITED` (أيُّ مستوىً من حدودِ F-16 — الجسمُ نفسُه لكلِّ المستويات، `docs/VERIFICATION.md` §٧.١) · `503 SENDER_UNAVAILABLE` (لا منفذَ للقناة) |
 | `POST /v1/verification/contact/otp/confirm` | `{otp_id, code}` (ستُّ خانات) | `200 {channel:{channel, destination_hint, verified_at}, level}` · `404 NOT_FOUND` · `409 OTP_USED`/`OTP_LOCKED` · `410 OTP_EXPIRED` · `422 OTP_MISMATCH {attempts_remaining}` · `503` |
 | `GET /v1/verification/contact/channels` | — | `200 {channels:[{channel, destination_hint, verified_at}]}` |
 | `POST /v1/verification/contact/approve` | — | `200` المستوى (إعادةُ اعتمادٍ آمنةٌ إن تعذّرَ بعدَ الاستهلاك) · `404` بلا قناةٍ موثَّقة |

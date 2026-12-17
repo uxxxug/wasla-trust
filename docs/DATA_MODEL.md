@@ -148,6 +148,21 @@ Core وحدَه، لا عبرَ هذا العمود.
 - مختبَرٌ في `tests/pg/contact-integrity.test.ts` (اختباران) و`tests/pg/schema.test.ts` و`tests/contact-http.test.ts`.
 - لا تراجعَ آليّ: الوجهاتُ الممحوّةُ لا تُستعاد (هذا هوَ المقصود).
 
+### ١.٩ `0011_truncate_guards.sql` (حارسُ `truncate`، F-17، 2026-12-15)
+
+- دالّةٌ عامّة `trust_no_truncate()` ومشغّلُ `before truncate` على `trust_contact_otp` و`trust_verification_case` و`trust_account_audit`.
+- السبب: هذه الجداولُ ترفضُ `delete`/`update` لكلِّ صفّ، لكنَّ مشغّلاتِ الصفِّ لا تعملُ مع `truncate`، و`truncate trust_account cascade` كانَ يمحوها كلَّها بصمت.
+- **حدُّ نموذجِ التهديد:** الحارسُ يصدُّ الشيفرةَ والدورَ التطبيقيّ. **لا يحمي من مالكِ الجدولِ ولا من superuser**: كلاهما يستطيعُ `alter table … disable trigger` أو `session_replication_role = replica`. الحمايةُ من المالكِ تحتاجُ مرساةً خارجَ القاعدة (كـF-18 في Tools).
+- مساعدُ الاختبار `truncateForTest` (`tests/pg/harness.ts`) يعطّلُ المشغّلاتِ داخلَ معاملةٍ في المخطّطِ المؤقّتِ وحدَه، وهذا يُثبتُ الحدَّ نفسَه.
+
+### ١.١٠ `0012_otp_issue_limits.sql` (حدودُ إصدارِ OTP متعدّدةُ المستويات، F-16، 2026-12-15)
+
+- فهرسان على `trust_contact_otp`: ‏`(account_id, created_at)` و`(account_id, destination_hash, created_at)`.
+- `trust_otp_issue_source(source_hash, created_at)`: عدّادُ مصدرٍ بلا عنوانٍ ولا حسابٍ ولا وجهة. `source_hash = HMAC-SHA256(TRUST_OTP_SECRET, "otp-source:" + client)`. لا يُكتَبُ صفٌّ إلّا إن فُعِّلَ حدُّ المصدر.
+- `trust_otp_limit_event(event_id, account_id → trust_account, tier, created_at)`: سجلُّ الرفضِ بلا رمزٍ ولا وجهةٍ ولا مصدر. `tier` من قائمةٍ مغلقة. يُحذَفُ مع الحسابِ في المحو، و`truncate` مرفوض.
+- الأقفالُ الاستشاريّةُ بترتيبٍ ثابت: الحسابُ كلُّه ← (الحساب، القناة) ← الوجهة ← المصدر، ثمّ استعلامُ عدٍّ واحدٌ بـ`filter`.
+- لا تراجعَ آليّ.
+
 ## ٣. مخزنُ PostgreSQL
 
 `src/trust/store/pg.ts` (`createPgTrustStore(pool)`) **عاملٌ منذ TR-3** ويحلُّ محلَّ المحوِّلِ الموروثِ الذي كان ينادي
