@@ -5,15 +5,16 @@
  * الحالة: منفَّذ.
  * ينتمي إلى: verification
  *
- * - الإصدار: قفلٌ استشاريٌّ على الحسابِ والقناةِ ثمّ على الوجهة (الترتيبُ ثابت، فلا جمود)، ثمّ العدُّ ثمّ الإلغاءُ
- *   ثمّ الإدراج — فالإصداراتُ المتوازيةُ لا تتجاوزُ الحدّ، والفهرسُ الجزئيُّ يضمنُ رمزاً حيّاً واحداً.
+ * - الإصدار: أقفالٌ استشاريّةٌ على الحسابِ ثمّ الحسابِ والقناةِ ثمّ الوجهةِ ثمّ المصدر (الترتيبُ ثابت، فلا جمود)، ثمّ
+ *   عدٌّ واحدٌ لكلِّ مستوياتِ F-16 ثمّ الحكمُ (`otpLimitReached`) ثمّ الإلغاءُ ثمّ الإدراج — فالإصداراتُ المتوازيةُ ولو
+ *   من نسخٍ متعدّدةٍ لا تتجاوزُ الحدّ، والفهرسُ الجزئيُّ يضمنُ رمزاً حيّاً واحداً.
  * - المحاولة: `select … for update` ثمّ زيادةُ المحاولاتِ بواحدٍ في الكتابةِ نفسِها التي تستهلكُ الرمزَ عندَ النجاح.
  */
 
 import { err, ok, type Result } from "../domain/result.js";
 import type { PgClient, PgPool } from "../trust/store/db.js";
-import type { AttemptOutcome, ContactChannel, ContactStore, ContactStoreFailure, OtpRow, VerifiedChannel } from "./contact.js";
-import { CONTACT_CHANNELS } from "./contact.js";
+import type { AttemptOutcome, ContactChannel, ContactStore, ContactStoreFailure, OtpLimitTier, OtpRow, VerifiedChannel } from "./contact.js";
+import { CONTACT_CHANNELS, otpLimitReached } from "./contact.js";
 import type { CoreLinkRecord, CoreLinkStore, CoreLinkStoreFailure } from "./core-links.js";
 import type { OutboxEventInput } from "./store.js";
 
@@ -61,20 +62,50 @@ export function createPgContactStore(pool: PgPool, options: { onError?: (e: unkn
   const FAILED: ContactStoreFailure = { code: "CONTACT_STORE_FAILED" };
   const tx = <T>(mode: "read" | "write", work: (c: PgClient) => Promise<T>) => inTx(pool, FAILED, mode, work, options.onError);
   return {
-    issueOtp: ({ row, windowStart, perAccountChannel, perDestination }) =>
+    issueOtp: ({ row, windowStart, limits, sourceHash }) =>
       tx("write", async (c) => {
+        // ترتيبُ الأقفالِ ثابت (الحسابُ كلُّه، ثمّ الحسابُ والقناة، ثمّ الوجهة، ثمّ المصدر) فلا جمود، والقرارُ في القاعدة
+        // فنسخُ الخدمةِ المتعدّدةُ تتسلسلُ عليه (F-16). `eraseAccount` يأخذُ قفلَ الحسابِ والقناةِ وحدَه.
+        await c.query("select pg_advisory_xact_lock(hashtextextended('trust:otp:account-all:' || $1, 0))", [row.account_id]);
         await c.query("select pg_advisory_xact_lock(hashtextextended('trust:otp:account:' || $1 || ':' || $2, 0))", [row.account_id, row.channel]);
         await c.query("select pg_advisory_xact_lock(hashtextextended('trust:otp:destination:' || $1, 0))", [row.destination_hash]);
-        const mine = await c.query<{ n: string }>(
-          "select count(*)::text as n from trust_contact_otp where account_id = $1::uuid and channel = $2 and created_at >= $3::timestamptz",
-          [row.account_id, row.channel, windowStart],
+        if (sourceHash !== null) await c.query("select pg_advisory_xact_lock(hashtextextended('trust:otp:source:' || $1, 0))", [sourceHash]);
+        // عدٌّ واحدٌ لكلِّ المستويات — الاستعلامُ نفسُه أيّاً كانَ الحدُّ المبلوغ.
+        const { rows } = await c.query<Record<string, unknown>>(
+          `select count(*) filter (where account_id = $1::uuid and channel = $2)::int as account_channel,
+                  count(*) filter (where account_id = $1::uuid)::int as account,
+                  count(*) filter (where account_id = $1::uuid and destination_hash = $3)::int as account_destination,
+                  count(*) filter (where destination_hash = $3)::int as destination,
+                  max(created_at) filter (where account_id = $1::uuid and destination_hash = $3) as last_pair
+             from trust_contact_otp
+            where created_at >= $4::timestamptz and (account_id = $1::uuid or destination_hash = $3)`,
+          [row.account_id, row.channel, row.destination_hash, windowStart],
         );
-        if (Number(mine.rows[0]!.n) >= perAccountChannel) return "rate_limited" as const;
-        const dest = await c.query<{ n: string }>(
-          "select count(*)::text as n from trust_contact_otp where destination_hash = $1 and created_at >= $2::timestamptz",
-          [row.destination_hash, windowStart],
+        const source =
+          sourceHash === null
+            ? 0
+            : Number((await c.query<{ n: string }>("select count(*)::text as n from trust_otp_issue_source where source_hash = $1 and created_at >= $2::timestamptz", [sourceHash, windowStart])).rows[0]!.n);
+        const r = rows[0]!;
+        const tier = otpLimitReached(
+          {
+            accountChannel: Number(r.account_channel),
+            account: Number(r.account),
+            accountDestination: Number(r.account_destination),
+            destination: Number(r.destination),
+            source,
+            lastAccountDestinationAt: iso(r.last_pair),
+          },
+          limits,
+          row.created_at,
+          sourceHash !== null,
         );
-        if (Number(dest.rows[0]!.n) >= perDestination) return "rate_limited" as const;
+        if (tier !== null) {
+          await c.query("insert into trust_otp_limit_event (account_id, tier, created_at) values ($1::uuid, $2, $3::timestamptz)", [row.account_id, tier, row.created_at]);
+          return "rate_limited" as const;
+        }
+        if (sourceHash !== null && limits.perSource !== null) {
+          await c.query("insert into trust_otp_issue_source (source_hash, created_at) values ($1, $2::timestamptz)", [sourceHash, row.created_at]);
+        }
         await c.query(
           `update trust_contact_otp set voided_at = $3::timestamptz
             where account_id = $1::uuid and channel = $2 and consumed_at is null and voided_at is null`,
@@ -87,6 +118,16 @@ export function createPgContactStore(pool: PgPool, options: { onError?: (e: unkn
           [row.otp_id, row.account_id, row.channel, row.destination, row.destination_hash, row.destination_hint, row.code_hash, row.max_attempts, row.created_at, row.expires_at],
         );
         return "issued" as const;
+      }),
+
+    limitEvents: (accountId) =>
+      tx("read", async (c) => {
+        if (!UUID.test(accountId)) return [];
+        const { rows } = await c.query<{ tier: OtpLimitTier; created_at: unknown }>(
+          "select tier, created_at from trust_otp_limit_event where account_id = $1::uuid order by created_at, event_id",
+          [accountId],
+        );
+        return rows.map((x) => ({ tier: x.tier, at: iso(x.created_at)! }));
       }),
 
     voidOtp: (otpId, at) =>
@@ -148,6 +189,8 @@ export function createPgContactStore(pool: PgPool, options: { onError?: (e: unkn
           [accountId, at],
         );
         const channels = await c.query("delete from trust_contact_channel where account_id = $1::uuid", [accountId]);
+        // سجلُّ رفضِ الإصدار (F-16) مربوطٌ بالحساب، فيُمحى معه.
+        await c.query("delete from trust_otp_limit_event where account_id = $1::uuid", [accountId]);
         return { channels: channels.rowCount ?? 0, codes: codes.rowCount ?? 0 };
       }),
 

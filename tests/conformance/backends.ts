@@ -11,7 +11,7 @@ import type { TrustNetworkStore } from "../../src/trust/contracts.js";
 import type { IdentityVerificationSink } from "../../src/events/core-identity.js";
 import { createMemoryTrustStore, type Engagement, type Person } from "../../src/trust/store/memory.js";
 import { createPgTrustStore } from "../../src/trust/store/pg.js";
-import { DATABASE_URL, scratchSchema, type Scratch } from "../pg/harness.js";
+import { DATABASE_URL, scratchSchema, type Scratch, truncateForTest } from "../pg/harness.js";
 import { T0 } from "../helpers.js";
 
 export interface World {
@@ -73,7 +73,7 @@ function postgres(): Backend {
   return {
     name: "postgres",
     async world(...people) {
-      await pool.query(`truncate ${TABLES} restart identity cascade`);
+      await truncateForTest(pool, TABLES);
       for (const p of people) await seedPerson(p);
       const clock = { at: T0 };
       const store = createPgTrustStore(pool, { now: () => clock.at });
