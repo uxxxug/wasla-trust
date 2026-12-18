@@ -39,10 +39,11 @@ export const ACCOUNT_LIMITS = Object.freeze({
    */
   maxFailedLogins: 5,
   /**
-   * سقفُ البريدِ من **كلِّ** العملاءِ معاً في النافذةِ نفسِها: حدُّ التخمينِ الموزَّع. قيمةٌ مقترَحةٌ يقرُّها المالك
-   * (الخيارات في الطلب)؛ لا تسري إلّا حينَ يُعرَفُ العميل، وإلّا بقيَ الحدُّ `maxFailedLogins`.
+   * سقفُ البريدِ من **كلِّ** العملاءِ معاً في النافذةِ نفسِها: 10 إخفاقاتٍ لكلِّ بريدٍ في 15 دقيقة — قرارُ المالك
+   * (2026-12-18). يسري عُرِفَ العميلُ أم لا، وعلى تخمينِ كلمةِ المرورِ الحاليّةِ في `changePassword`.
+   * لا يُغيَّرُ دونَ قرارٍ جديدٍ من المالك.
    */
-  maxFailedLoginsPerEmail: 20,
+  maxFailedLoginsPerEmail: 10,
   loginWindowMs: 15 * 60 * 1000,
   /** طلباتُ استعادةٍ مسموحةٌ للبريدِ نفسِه في الساعة. */
   maxRecoveryRequests: 5,
@@ -583,7 +584,7 @@ export function createAccountService(options: AccountServiceOptions): AccountSer
         scope: "login",
         keyHash,
         since,
-        limit: clientKey === null ? ACCOUNT_LIMITS.maxFailedLogins : ACCOUNT_LIMITS.maxFailedLoginsPerEmail,
+        limit: ACCOUNT_LIMITS.maxFailedLoginsPerEmail,
         countResult: "failed",
         at,
         blockedAudit: audit("login.blocked", null, null, "rate_limited"),
@@ -597,11 +598,12 @@ export function createAccountService(options: AccountServiceOptions): AccountSer
       const emailAttempt = admitted.value.attemptId;
       // حدُّ البريدِ من هذا العميل: مفتاحٌ مستقلٌّ في النطاقِ نفسِه (`login`) فلا هجرة. فشلُ عميلٍ آخرَ
       // لا يقفلُ صاحبَ البريد؛ يقفلُه سقفُ `maxFailedLoginsPerEmail` الموزَّعُ وحدَه.
+      // بلا عميلٍ معروفٍ تُعامَلُ كلُّ الطلباتِ عميلاً واحداً «مجهولاً»: يبقى حدُّ 5 كما كان، وسقفُ البريدِ 10 فوقَه.
       let pairAttempt: number | null = null;
-      if (clientKey !== null) {
+      {
         const pair = await store.admitAttempt({
           scope: "login",
-          keyHash: hashToken(`login-pair:${email}\n${clientKey}`),
+          keyHash: hashToken(`login-pair:${email}\n${clientKey ?? "\u0000unknown-client"}`),
           since,
           limit: ACCOUNT_LIMITS.maxFailedLogins,
           countResult: "failed",
@@ -806,7 +808,7 @@ export function createAccountService(options: AccountServiceOptions): AccountSer
         scope: "login",
         keyHash,
         since,
-        limit: ACCOUNT_LIMITS.maxFailedLogins,
+        limit: ACCOUNT_LIMITS.maxFailedLoginsPerEmail,
         countResult: "failed",
         at,
         blockedAudit: audit("account.password_change_blocked", account.account_id, account.account_id, "rate_limited"),
