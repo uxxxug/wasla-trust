@@ -333,9 +333,12 @@ export function createTrustHandler(options: TrustAppOptions): Handler {
         return;
       }
       if (path === "/v1/auth/audit" && request.method === "GET") {
-        const result = await accounts.auditLog(token, url.searchParams.get("account_id"));
+        const result = await accounts.auditLog(token, url.searchParams.get("account_id"), {
+          limit: url.searchParams.get("limit"),
+          after: url.searchParams.get("after"),
+        });
         if (!result.ok) return fail(result.error);
-        send(response, 200, { entries: result.value });
+        send(response, 200, result.value);
         return;
       }
       send(response, 404, { code: "not_found" });
@@ -364,6 +367,7 @@ export function createTrustHandler(options: TrustAppOptions): Handler {
           ...(options.coreLinks ? { coreLinks: options.coreLinks } : {}),
           send,
           body,
+          client: (r) => clientOf(r, trustProxy),
         },
         request,
         response,

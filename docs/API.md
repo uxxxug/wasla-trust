@@ -34,7 +34,7 @@
 | `POST /v1/auth/sessions/:session_id/revoke` | **إبطالُ جلسةٍ من جلساتي**؛ جلسةُ حسابٍ آخرَ أو المُبطَلةُ أو المعرّفُ المعيبُ سواءٌ | — | `204` · `401` · `404 NOT_FOUND` · `503` |
 | `POST /v1/auth/sessions/revoke-others` | **إبطالُ كلِّ جلساتي إلّا الحاليّة** | — | `200 {revoked}` · `401` · `503` |
 | `GET /v1/auth/accounts` | **قائمةُ الحسابات** للمديرِ وحدَه، مرتّبةً بالبريد، بصفحاتٍ بمؤشّر | `?limit=1..200` (افتراضياً 50) `&after=<email>` | `200 {accounts:[حسابٌ عامّ], next_after}` · `400` · `401` · `403 FORBIDDEN` · `503` |
-| `GET /v1/auth/audit` | **سجلُّ تدقيقِ الأمن** للمديرِ وحدَه، كلُّه أو لحسابٍ واحد | `?account_id=<uuid>` | `200 {entries:[{id, account_id, actor_account_id, event, detail, created_at}]}` · `400` · `401` · `403` · `503` |
+| `GET /v1/auth/audit` | **سجلُّ تدقيقِ الأمن** للمديرِ وحدَه، كلُّه أو لحسابٍ واحد، **صفحةً صفحة** بترتيبِ `id` تصاعدياً (2026-12-16: كانَ يعيدُ الجدولَ كلَّه بلا حدّ). `limit` من 1 إلى 200 (افتراضياً 100)؛ `after` هو `next_after` من الصفحةِ السابقة؛ `next_after: null` يعني أنّها الأخيرة | `?account_id=<uuid>&limit=<1..200>&after=<id>` | `200 {entries:[{id, account_id, actor_account_id, event, detail, created_at}], next_after}` · `400` (`limit`/`after`/`account_id` معيب) · `401` · `403` · `503` |
 | `PATCH /v1/auth/accounts/:account_id` | **إدارةُ حساب** (دورٌ أو حالة) للمديرِ وحدَه؛ لا يغيّرُ المديرُ نفسَه | `{status?}` أو `{role?}` | `200` حسابٌ عامّ · `400` · `401` · `403 FORBIDDEN` · `404 NOT_FOUND` · `503` |
 | `POST /v1/network/people` | بطاقةُ ثقةِ شخص («من هذا؟»، U-2) — الشكلُ في §٤ | `{wasla_code}` أو `{qr_token}` | `200` بطاقة · `200 {found:false}` · `503 WASLA_QR_UNAVAILABLE` (لا سرَّ توقيع) · `503 NETWORK_STORE_NOT_AVAILABLE` |
 | `GET /v1/network/overview` | نظرتي: علاقاتي ودوائري ودعواتي الواردة وتزكياتي المعطاةُ والمستلَمة وحدودي | — | `200` · `503` |
@@ -118,7 +118,8 @@
 - **الأدوارُ** قائمةٌ مغلقة: `member` (افتراضيُّ التسجيل) و`reviewer` و`admin`؛ ولا يُرقّي أحدٌ نفسَه:
   تغييرُ الدورِ والحالةِ عبرَ `PATCH` للمديرِ وحدَه، ويرفضُ المديرُ تغييرَ حسابِه.
 - **الحياةُ:** `active` و`suspended`. الحسابُ الموقوفُ لا يدخلُ (`403 ACCOUNT_SUSPENDED`) وجلساتُه القائمةُ
-  تصيرُ `401` فوراً لأنّ كلَّ طلبٍ يقرأُ حالةَ الحسابِ من المخزن. الإيقافُ وإعادةُ التفعيلِ حدثانِ في السجلّ.
+  تصيرُ `401` فوراً لأنّ كلَّ طلبٍ يقرأُ حالةَ الحسابِ من المخزن، والإيقافُ نفسُه يُبطِلُ كلَّ جلساتِ الحسابِ ورموزَ
+  استعادتِه المعلَّقة، فإعادةُ التفعيلِ لا تُحيي أيّاً منها ويدخلُ صاحبُ الحسابِ من جديد. الإيقافُ وإعادةُ التفعيلِ حدثانِ في السجلّ.
 - **الجلسةُ** 12 ساعةً، والرمزُ 32 بايتاً عشوائيّةً ولا يُحفَظُ إلّا `sha256` منه. `logout` يُبطلُ الجلسةَ
   الحاليةَ وحدَها؛ والاستعادةُ تُبطلُ كلَّ جلساتِ الحسابِ في معاملةٍ واحدة.
 - **حدُّ المحاولات:** خمسُ محاولاتِ دخولٍ فاشلةٍ للبريدِ نفسِه في 15 دقيقةً ⇒ `429 RATE_LIMITED`
@@ -179,7 +180,7 @@
 
 | المسار | الجسم | الأجوبة |
 | --- | --- | --- |
-| `POST /v1/verification/contact/otp` | `{channel:"email"\|"phone", destination}` (الهاتفُ E.164) | `202 {otp_id, channel, destination_hint, expires_at}` · `400 INVALID_REQUEST` · `429 RATE_LIMITED` · `503 SENDER_UNAVAILABLE` (لا منفذَ للقناة) |
+| `POST /v1/verification/contact/otp` | `{channel:"email"\|"phone", destination}` (الهاتفُ E.164) | `202 {otp_id, channel, destination_hint, expires_at}` · `400 INVALID_REQUEST` · `429 RATE_LIMITED` (أيُّ مستوىً من حدودِ F-16 — الجسمُ نفسُه لكلِّ المستويات، `docs/VERIFICATION.md` §٧.١) · `503 SENDER_UNAVAILABLE` (لا منفذَ للقناة) |
 | `POST /v1/verification/contact/otp/confirm` | `{otp_id, code}` (ستُّ خانات) | `200 {channel:{channel, destination_hint, verified_at}, level}` · `404 NOT_FOUND` · `409 OTP_USED`/`OTP_LOCKED` · `410 OTP_EXPIRED` · `422 OTP_MISMATCH {attempts_remaining}` · `503` |
 | `GET /v1/verification/contact/channels` | — | `200 {channels:[{channel, destination_hint, verified_at}]}` |
 | `POST /v1/verification/contact/approve` | — | `200` المستوى (إعادةُ اعتمادٍ آمنةٌ إن تعذّرَ بعدَ الاستهلاك) · `404` بلا قناةٍ موثَّقة |

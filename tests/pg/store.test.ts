@@ -4,7 +4,7 @@
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import pg from "pg";
-import { DATABASE_URL, scratchSchema, type Scratch } from "./harness.js";
+import { DATABASE_URL, scratchSchema, type Scratch, truncateForTest } from "./harness.js";
 import { T0, person } from "../helpers.js";
 import { createMemoryTrustStore, type Person } from "../../src/trust/store/memory.js";
 import { createPgTrustStore } from "../../src/trust/store/pg.js";
@@ -25,9 +25,7 @@ describe.skipIf(!DATABASE_URL)("postgres trust store", () => {
     await scratch?.close();
   });
   beforeEach(async () => {
-    await pool.query(
-      "truncate circle_consent_log, circle_members, circles, network_endorsements, network_relationships, trust_engagement, wasla_code_tombstones, trust_person restart identity cascade",
-    );
+    await truncateForTest(pool, "circle_consent_log, circle_members, circles, network_endorsements, network_relationships, trust_engagement, wasla_code_tombstones, trust_person");
   });
 
   const seed = async (people: Person[]) => {

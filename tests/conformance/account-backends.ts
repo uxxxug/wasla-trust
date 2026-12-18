@@ -15,7 +15,7 @@ import {
   type RecoveryDelivery,
 } from "../../src/trust/accounts.js";
 import type { TrustNetworkStore } from "../../src/trust/contracts.js";
-import { DATABASE_URL, scratchSchema, type Scratch } from "../pg/harness.js";
+import { DATABASE_URL, scratchSchema, type Scratch, truncateForTest } from "../pg/harness.js";
 import { T0 } from "../helpers.js";
 
 export interface AccountWorld {
@@ -74,7 +74,7 @@ function postgres(): AccountBackend {
   return {
     name: "postgres",
     async world() {
-      await pool.query(`truncate ${ACCOUNT_TABLES} restart identity cascade`);
+      await truncateForTest(pool, ACCOUNT_TABLES);
       const clock = { at: T0 };
       const store = createPgTrustStore(pool, { now: () => clock.at });
       return build(store, clock);
