@@ -50,6 +50,13 @@ export function bootFromEnv(
   }
   const secret = env.WASLA_QR_SECRET;
   const pool = url ? new pg.Pool({ connectionString: url, max: 10 }) : null;
+  // عميلٌ خاملٌ تنقطعُ صلتُه (إعادةُ تشغيلِ القاعدة، إنهاءُ المدير) يُطلِقُ `error` على المجمَّع؛ بلا مستمعٍ يصيرُ استثناءً
+  // غيرَ ملتقَطٍ يُسقِطُ العمليّةَ ويطبعُ معاملاتِ الاتّصالِ بكلمةِ المرور. المجمَّعُ يُسقِطُ ذلك العميلَ ويفتحُ غيرَه عندَ الحاجة،
+  // فيكفي سطرٌ برمزِ SQLSTATE وحدَه — لا رسالةَ ولا عنوانَ اتّصال.
+  pool?.on("error", (error: Error & { code?: unknown }) => {
+    const code = typeof error.code === "string" && /^[0-9A-Z]{5}$/.test(error.code) ? error.code : "unknown";
+    process.stderr.write(`wasla-trust: database connection error (${code}); the pool reconnects on next use.\n`);
+  });
   const store = pool ? createPgTrustStore(pool) : createMemoryTrustStore();
   const dev = auth.mode === "dev";
   // TR-7: مستلمُ `core.identity.verified` لا يُركَّبُ إلّا بسرِّ الاشتراك؛ سرٌّ أقصرُ من 32 حرفاً يرفضُ الإقلاع.
