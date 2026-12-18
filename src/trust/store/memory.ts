@@ -1078,13 +1078,14 @@ export function createMemoryTrustStore(options: MemoryTrustStoreOptions = {}): M
       recordAudit(audit, at.toISOString());
       return ok(updated);
     },
-    auditEntries: async (accountId) =>
-      ok(
-        accountAudit
-          .filter((entry) => accountId === undefined || entry.account_id === accountId)
-          .slice()
-          .sort((a, b) => a.id - b.id),
-      ),
+    auditEntries: async (accountId, page) => {
+      const sorted = accountAudit
+        .filter((entry) => accountId === undefined || entry.account_id === accountId)
+        .filter((entry) => page === undefined || page.afterId === null || entry.id > page.afterId)
+        .slice()
+        .sort((a, b) => a.id - b.id);
+      return ok(page === undefined ? sorted : sorted.slice(0, page.limit));
+    },
 
     enroll: async (input) => {
       // تصادمُ ٤٠ بتّاً نادر؛ وعشرُ محاولاتٍ ثمّ عطلٌ صريحٌ لا رمزٌ مكرَّر.

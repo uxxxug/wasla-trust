@@ -1264,18 +1264,19 @@ export function createPgTrustStore(pool: PgPool, options: PgTrustStoreOptions = 
       });
       return outcome.ok ? ok(outcome.value) : err(ACCOUNT_FAILED);
     },
-    auditEntries: async (accountId) => {
+    auditEntries: async (accountId, page) => {
       const outcome = await tx("read", null, async (c) => {
-        const { rows } = accountId === undefined
-          ? await c.query<{ id: string; account_id: string | null; actor_account_id: string | null; event: string; detail: string | null; created_at: Date }>(
-              `select id::text, account_id::text, actor_account_id::text, event, detail, created_at
-                 from trust_account_audit order by id asc`,
-            )
-          : await c.query<{ id: string; account_id: string | null; actor_account_id: string | null; event: string; detail: string | null; created_at: Date }>(
-              `select id::text, account_id::text, actor_account_id::text, event, detail, created_at
-                 from trust_account_audit where account_id = $1::uuid order by id asc`,
-              [accountId],
-            );
+        // صفحةٌ بمفتاحِ `id` (مفتاحٌ أساسيّ): لا `offset`، فالكلفةُ لا تنمو مع عمقِ الصفحة.
+        // `order by` مؤهَّلٌ بالجدول: `id` وحدَه يعني عمودَ الخرجِ `id::text` فيُرتَّبُ نصّاً (1، 10، 11، …، 2).
+        const { rows } = await c.query<{ id: string; account_id: string | null; actor_account_id: string | null; event: string; detail: string | null; created_at: Date }>(
+          `select id::text, account_id::text, actor_account_id::text, event, detail, created_at
+             from trust_account_audit
+            where ($1::uuid is null or account_id = $1::uuid)
+              and ($2::bigint is null or id > $2::bigint)
+            order by trust_account_audit.id asc
+            limit $3`,
+          [accountId ?? null, page?.afterId ?? null, page === undefined ? null : page.limit],
+        );
         return rows.map(
           (row): AuditRecord => ({
             id: Number(row.id),
