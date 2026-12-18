@@ -15,7 +15,9 @@
  *   المحاولاتُ المتوازيةُ الحدّ.
  * - **لمرّةٍ واحدة ومقاومٌ للإعادة:** النجاحُ يختمُ `consumed_at` في المعاملةِ نفسِها؛ الرمزُ المستهلَكُ أو الملغى
  *   نهائيّ (مشغّلٌ في القاعدة)، وإصدارُ رمزٍ جديدٍ يُلغي الحيَّ السابقَ للقناةِ نفسِها، ورمزُ حسابٍ آخرَ `NOT_FOUND`.
- * - **حدُّ الإصدار:** خمسةٌ في الساعةِ للحسابِ والقناة، وخمسةٌ للوجهةِ نفسِها عبرَ الحسابات — تحتَ قفلٍ.
+ * - **حدُّ الإصدار (F-16):** متعدّدُ المستويات — الحسابُ والقناة، والحساب، والزوجُ (الحساب، الوجهة)، والسقفُ العامُّ
+ *   للوجهة، والمصدر، وتهدئةٌ متصاعدة — كلُّها تحتَ أقفالٍ في القاعدة (`OtpIssueLimits`). الافتراضيُّ سلوكُ الإنتاجِ
+ *   القائم (5 للحسابِ والقناة و5 للوجهة)؛ الحدودُ الجديدةُ تُفعَّلُ بقيمٍ يعتمدُها المالك (DEC-06).
  * - **لا يُعادُ الرمزُ في أيِّ جوابٍ ولا يُسجَّل**؛ الجوابُ يحملُ تلميحَ الوجهةِ لا الوجهة.
  */
 
@@ -33,6 +35,126 @@ export const OTP_POLICY = Object.freeze({
   issuesPerAccountChannelPerHour: 5,
   issuesPerDestinationPerHour: 5,
 });
+
+// ── حدودُ الإصدارِ متعدّدةُ المستويات (F-16 / DEC-06) ─────────────────────────────
+
+/**
+ * كلُّ حدٍّ يُحسَبُ في نافذةٍ منزلقةٍ طولُها `windowMinutes`، ويُقرَّرُ تحتَ أقفالٍ استشاريّةٍ بترتيبٍ ثابت (الحساب ثمّ
+ * الوجهة ثمّ المصدر) فلا يتجاوزُه طلبانِ متوازيانِ ولو من نسختَينِ مختلفتَين من الخدمة: التخزينُ والقرارُ في القاعدة.
+ *
+ * - `perAccountChannel` و`perDestination`: الحدّانِ القائمانِ قبلَ F-16 بقيمتَيهما (5 و5) — لا يُغيَّرانِ هنا.
+ *   `perDestination` هو **السقفُ العامُّ للوجهة** عبرَ كلِّ الحسابات (حمايةُ الرقمِ من الإغراق) ولا يُلغى.
+ * - `perAccountDestination`: حدُّ الزوج (الحساب، الوجهة). متى ضُبِطَ وكانَ أصغرَ من `perDestination` لم يستطع حسابٌ
+ *   واحدٌ استنفادَ سقفِ الوجهة، فيبقى لغيرِه `perDestination − perAccountDestination` على الأقلّ. وضمانُه أمامَ k
+ *   حساباتٍ متواطئةٍ يحتاجُ `perDestination ≥ (k+1)·perAccountDestination` — قرارُ قيمٍ للمالك.
+ * - `perAccount`: حدُّ الحسابِ عبرَ كلِّ الوجهاتِ والقنوات (منعُ تدويرِ الأرقام).
+ * - `perSource`: حدُّ مصدرِ الطلب (عنوانُ العميلِ كما يحدّدُه `clientOf` في `http/app.ts`: المقبسُ، أو
+ *   `x-forwarded-for` خلفَ وكيلٍ معلَنٍ فقط). يُحفَظُ `HMAC(secret, client)` لا العنوان. بلا إشارةٍ يُتخطّى هذا الحدُّ
+ *   وحدَه وتبقى البقيّة؛ فالإشارةُ عاملٌ إضافيٌّ لا وحيد.
+ * - `cooldown`: تهدئةٌ متصاعدةٌ للزوج: بعدَ الإصدارِ رقمِ n في النافذةِ لا يُقبَلُ التالي قبلَ
+ *   `min(baseSeconds·2^(n−1), maxSeconds)` ثانية.
+ *
+ * `null` يعني «غيرُ مفعَّل». **القيمُ الافتراضيّةُ هي سلوكُ الإنتاجِ القائمُ حرفيّاً**؛ الحدودُ الجديدةُ معطّلةٌ حتّى يعتمدَ
+ * المالكُ قيمَها (DEC-06)، فلا تُخترَعُ أرقامٌ هنا. الجوابُ عندَ أيِّ حدٍّ واحد: `429 RATE_LIMITED` بلا تمييز.
+ */
+export interface OtpIssueLimits {
+  readonly windowMinutes: number;
+  readonly perAccountChannel: number;
+  readonly perDestination: number;
+  readonly perAccountDestination: number | null;
+  readonly perAccount: number | null;
+  readonly perSource: number | null;
+  readonly cooldown: { readonly baseSeconds: number; readonly maxSeconds: number } | null;
+}
+
+export const OTP_ISSUE_LIMITS_DEFAULT: OtpIssueLimits = Object.freeze({
+  windowMinutes: 60,
+  perAccountChannel: OTP_POLICY.issuesPerAccountChannelPerHour,
+  perDestination: OTP_POLICY.issuesPerDestinationPerHour,
+  perAccountDestination: null,
+  perAccount: null,
+  perSource: null,
+  cooldown: null,
+});
+
+export const OTP_LIMIT_TIERS = ["account_channel", "account", "account_destination", "destination", "source", "cooldown"] as const;
+export type OtpLimitTier = (typeof OTP_LIMIT_TIERS)[number];
+
+export class OtpLimitsRefused extends Error {}
+
+const positiveInt = (v: unknown): boolean => typeof v === "number" && Number.isInteger(v) && v >= 1;
+
+/** يرفضُ تهيئةً لا تحقّقُ غرضَها بدلَ أن تعملَ بصمت: حدُّ الزوجِ ليس أصغرَ من سقفِ الوجهة لا يمنعُ الحجبَ (F-16). */
+export function validateOtpIssueLimits(l: OtpIssueLimits): OtpIssueLimits {
+  if (!positiveInt(l.windowMinutes) || !positiveInt(l.perAccountChannel) || !positiveInt(l.perDestination)) {
+    throw new OtpLimitsRefused("windowMinutes, perAccountChannel and perDestination must be positive integers");
+  }
+  for (const k of ["perAccountDestination", "perAccount", "perSource"] as const) {
+    if (l[k] !== null && !positiveInt(l[k])) throw new OtpLimitsRefused(`${k} must be a positive integer or null`);
+  }
+  if (l.perAccountDestination !== null && l.perAccountDestination >= l.perDestination) {
+    throw new OtpLimitsRefused("perAccountDestination must be smaller than perDestination, or one account can still exhaust the destination cap (F-16)");
+  }
+  if (l.cooldown !== null && (!positiveInt(l.cooldown.baseSeconds) || !positiveInt(l.cooldown.maxSeconds) || l.cooldown.maxSeconds < l.cooldown.baseSeconds)) {
+    throw new OtpLimitsRefused("cooldown needs positive integer baseSeconds <= maxSeconds");
+  }
+  return Object.freeze({ ...l, cooldown: l.cooldown === null ? null : Object.freeze({ ...l.cooldown }) });
+}
+
+/**
+ * الحدودُ من البيئة. غيرُ المضبوطِ يأخذُ الافتراضيَّ (سلوكَ الإنتاجِ القائم). لا قيمةَ مقترحةً هنا — المالكُ يعتمدُها (DEC-06).
+ * `TRUST_OTP_LIMIT_PER_DESTINATION` · `_PER_ACCOUNT_CHANNEL` · `_PER_ACCOUNT_DESTINATION` · `_PER_ACCOUNT` · `_PER_SOURCE`
+ * · `TRUST_OTP_COOLDOWN_BASE_SECONDS` مع `TRUST_OTP_COOLDOWN_MAX_SECONDS`.
+ */
+export function otpIssueLimitsFromEnv(env: Readonly<Record<string, string | undefined>>): OtpIssueLimits {
+  const num = (name: string): number | undefined => {
+    const v = env[name];
+    if (v === undefined || v === "") return undefined;
+    if (!/^[1-9]\d{0,5}$/.test(v)) throw new OtpLimitsRefused(`${name} must be a positive integer`);
+    return Number(v);
+  };
+  const d = OTP_ISSUE_LIMITS_DEFAULT;
+  const base = num("TRUST_OTP_COOLDOWN_BASE_SECONDS");
+  const max = num("TRUST_OTP_COOLDOWN_MAX_SECONDS");
+  if ((base === undefined) !== (max === undefined)) throw new OtpLimitsRefused("TRUST_OTP_COOLDOWN_BASE_SECONDS and TRUST_OTP_COOLDOWN_MAX_SECONDS go together");
+  return validateOtpIssueLimits({
+    windowMinutes: d.windowMinutes,
+    perAccountChannel: num("TRUST_OTP_LIMIT_PER_ACCOUNT_CHANNEL") ?? d.perAccountChannel,
+    perDestination: num("TRUST_OTP_LIMIT_PER_DESTINATION") ?? d.perDestination,
+    perAccountDestination: num("TRUST_OTP_LIMIT_PER_ACCOUNT_DESTINATION") ?? null,
+    perAccount: num("TRUST_OTP_LIMIT_PER_ACCOUNT") ?? null,
+    perSource: num("TRUST_OTP_LIMIT_PER_SOURCE") ?? null,
+    cooldown: base === undefined || max === undefined ? null : { baseSeconds: base, maxSeconds: max },
+  });
+}
+
+/** ما يعدُّه المخزنُ في النافذةِ تحتَ الأقفال. */
+export interface OtpIssueCounts {
+  readonly accountChannel: number;
+  readonly account: number;
+  readonly accountDestination: number;
+  readonly destination: number;
+  readonly source: number;
+  /** آخرُ إصدارٍ للزوجِ في النافذة، أو `null`. */
+  readonly lastAccountDestinationAt: string | null;
+}
+
+/** الحكمُ نفسُه لمخزنِ الذاكرةِ ومخزنِ PostgreSQL: أوّلُ حدٍّ مبلوغٍ أو `null`. */
+export function otpLimitReached(c: OtpIssueCounts, l: OtpIssueLimits, at: string, sourceKnown: boolean): OtpLimitTier | null {
+  if (c.accountChannel >= l.perAccountChannel) return "account_channel";
+  if (l.perAccount !== null && c.account >= l.perAccount) return "account";
+  if (l.perAccountDestination !== null && c.accountDestination >= l.perAccountDestination) return "account_destination";
+  if (c.destination >= l.perDestination) return "destination";
+  if (l.perSource !== null && sourceKnown && c.source >= l.perSource) return "source";
+  if (l.cooldown !== null && c.lastAccountDestinationAt !== null && c.accountDestination >= 1) {
+    const gap = Math.min(l.cooldown.baseSeconds * 2 ** (c.accountDestination - 1), l.cooldown.maxSeconds) * 1000;
+    if (Date.parse(at) - Date.parse(c.lastAccountDestinationAt) < gap) return "cooldown";
+  }
+  return null;
+}
+
+export const otpSourceHash = (secret: string, client: string): string =>
+  createHmac("sha256", secret).update(`otp-source:${client}`).digest("hex");
 
 // ── منفذُ الإرسال ─────────────────────────────────────────────────────────────
 
@@ -178,15 +300,18 @@ export type AttemptOutcome =
 
 export interface ContactStore {
   /**
-   * معاملةٌ واحدةٌ تحتَ قفلَي الحسابِ ثمّ الوجهة: يعدُّ إصداراتِ الساعةِ الأخيرة، فإن تجاوزت الحدَّ عادَ
-   * `rate_limited` ولم يكتب؛ وإلّا ألغى الرمزَ الحيَّ للقناةِ وأدرجَ الجديد.
+   * معاملةٌ واحدةٌ تحتَ أقفالِ الحسابِ ثمّ الوجهةِ ثمّ المصدر: يعدُّ إصداراتِ النافذة ويحكمُ بـ`otpLimitReached`؛ فإن
+   * بُلِغَ حدٌّ سجّلَ حدثَ تدقيقٍ (الحدُّ فقط) وعادَ `rate_limited` دونَ رمز؛ وإلّا ألغى الرمزَ الحيَّ للقناةِ وأدرجَ الجديد.
    */
   issueOtp(input: {
     readonly row: OtpRow;
     readonly windowStart: string;
-    readonly perAccountChannel: number;
-    readonly perDestination: number;
+    readonly limits: OtpIssueLimits;
+    /** `HMAC` لمصدرِ الطلب أو `null` بلا إشارة. لا يُحفَظُ إلّا إن كانَ `limits.perSource` مفعَّلاً. */
+    readonly sourceHash: string | null;
   }): Promise<Result<"issued" | "rate_limited", ContactStoreFailure>>;
+  /** سجلُّ تدقيقِ الرفض: الحسابُ والحدُّ والزمن فقط — لا وجهةَ ولا رمزَ ولا مصدر. */
+  readonly limitEvents?: (accountId: string) => Promise<Result<readonly { readonly tier: OtpLimitTier; readonly at: string }[], ContactStoreFailure>>;
   voidOtp(otpId: string, at: string): Promise<Result<void, ContactStoreFailure>>;
   /**
    * محاولةٌ واحدةٌ ذرّيّة: قفلُ الصفّ، ثمّ (إن كانَ حيّاً وغيرَ منتهٍ ودونَ الحدّ) زيادةُ المحاولات، ثمّ
@@ -224,14 +349,28 @@ export interface MemoryContactStore extends ContactStore {
 export function createMemoryContactStore(): MemoryContactStore {
   const otps = new Map<string, StoredOtpRow>();
   const channels = new Map<string, VerifiedChannel>();
+  const sources: { hash: string; at: string }[] = [];
+  const limitEvents: { account_id: string; tier: OtpLimitTier; at: string }[] = [];
   return {
     otps: () => [...otps.values()].map(clone),
-    async issueOtp({ row, windowStart, perAccountChannel, perDestination }) {
+    limitEvents: async (accountId) => ok(limitEvents.filter((e) => e.account_id === accountId).map(({ tier, at }) => ({ tier, at }))),
+    async issueOtp({ row, windowStart, limits, sourceHash }) {
       const recent = [...otps.values()].filter((o) => o.created_at >= windowStart);
-      if (recent.filter((o) => o.account_id === row.account_id && o.channel === row.channel).length >= perAccountChannel) {
+      const pair = recent.filter((o) => o.account_id === row.account_id && o.destination_hash === row.destination_hash);
+      const counts: OtpIssueCounts = {
+        accountChannel: recent.filter((o) => o.account_id === row.account_id && o.channel === row.channel).length,
+        account: recent.filter((o) => o.account_id === row.account_id).length,
+        accountDestination: pair.length,
+        destination: recent.filter((o) => o.destination_hash === row.destination_hash).length,
+        source: sourceHash === null ? 0 : sources.filter((x) => x.hash === sourceHash && x.at >= windowStart).length,
+        lastAccountDestinationAt: pair.reduce<string | null>((m, o) => (m === null || o.created_at > m ? o.created_at : m), null),
+      };
+      const tier = otpLimitReached(counts, limits, row.created_at, sourceHash !== null);
+      if (tier !== null) {
+        limitEvents.push({ account_id: row.account_id, tier, at: row.created_at });
         return ok("rate_limited");
       }
-      if (recent.filter((o) => o.destination_hash === row.destination_hash).length >= perDestination) return ok("rate_limited");
+      if (sourceHash !== null && limits.perSource !== null) sources.push({ hash: sourceHash, at: row.created_at });
       for (const o of otps.values()) {
         if (o.account_id === row.account_id && o.channel === row.channel && o.consumed_at === null && o.voided_at === null) {
           otps.set(o.otp_id, { ...o, voided_at: row.created_at });
@@ -277,6 +416,7 @@ export function createMemoryContactStore(): MemoryContactStore {
       );
     },
     async eraseAccount(accountId, at) {
+      for (let k = limitEvents.length - 1; k >= 0; k--) if (limitEvents[k]!.account_id === accountId) limitEvents.splice(k, 1);
       let codes = 0;
       let removed = 0;
       for (const o of [...otps.values()]) {
@@ -329,7 +469,8 @@ export interface ChannelView {
 }
 
 export interface ContactService {
-  issue(accountId: string, input: unknown): Promise<Result<IssuedOtpView, ContactFailure>>;
+  /** `context.client`: مصدرُ الطلبِ لحدِّ المصدر (F-16)؛ غيابُه يتخطّى ذلك الحدَّ وحدَه. */
+  issue(accountId: string, input: unknown, context?: { readonly client?: string | null }): Promise<Result<IssuedOtpView, ContactFailure>>;
   confirm(accountId: string, input: unknown): Promise<Result<{ readonly channel: ChannelView; readonly level: LevelView }, ContactFailure>>;
   channels(accountId: string): Promise<Result<readonly ChannelView[], ContactFailure>>;
   /** لتصديرِ صاحبِ البيانات وحدَه (`GET /v1/me/export`): الوجهةُ كاملةً لأنّها بياناتُه. لا رمزَ ولا تجزئة. */
@@ -349,6 +490,8 @@ export interface ContactServiceOptions {
   readonly newId?: () => string;
   /** للاختبار: رمزٌ حتميّ. الافتراضيُّ `crypto.randomInt`. */
   readonly newCode?: () => string;
+  /** حدودُ الإصدار (F-16). الافتراضيُّ `OTP_ISSUE_LIMITS_DEFAULT` = سلوكُ الإنتاجِ القائم. */
+  readonly limits?: OtpIssueLimits;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -363,6 +506,7 @@ export function createContactService(options: ContactServiceOptions): ContactSer
   const now = options.now ?? (() => new Date());
   const newId = options.newId ?? (() => randomUUID());
   const newCode = options.newCode ?? (() => String(randomInt(0, 10 ** OTP_POLICY.digits)).padStart(OTP_POLICY.digits, "0"));
+  const limits = validateOtpIssueLimits(options.limits ?? OTP_ISSUE_LIMITS_DEFAULT);
   const view = (c: VerifiedChannel): ChannelView => ({ channel: c.channel, destination_hint: c.destination_hint, verified_at: c.verified_at });
 
   async function approveLevel(accountId: string, channel: ContactChannel): Promise<Result<LevelView, ContactFailure>> {
@@ -373,7 +517,7 @@ export function createContactService(options: ContactServiceOptions): ContactSer
   }
 
   return {
-    async issue(accountId, input) {
+    async issue(accountId, input, context) {
       if (typeof input !== "object" || input === null) return fail("INVALID_REQUEST");
       const body = input as Record<string, unknown>;
       const channel = body.channel;
@@ -403,9 +547,9 @@ export function createContactService(options: ContactServiceOptions): ContactSer
       };
       const issued = await store.issueOtp({
         row,
-        windowStart: new Date(at.getTime() - 60 * MINUTE_MS).toISOString(),
-        perAccountChannel: OTP_POLICY.issuesPerAccountChannelPerHour,
-        perDestination: OTP_POLICY.issuesPerDestinationPerHour,
+        windowStart: new Date(at.getTime() - limits.windowMinutes * MINUTE_MS).toISOString(),
+        limits,
+        sourceHash: limits.perSource !== null && typeof context?.client === "string" && context.client !== "" ? otpSourceHash(options.secret, context.client) : null,
       });
       if (!issued.ok) return fail("CONTACT_STORE_UNAVAILABLE");
       if (issued.value === "rate_limited") return fail("RATE_LIMITED");

@@ -23,7 +23,7 @@ import { createVerificationService } from "../verification/service.js";
 import { createMemoryVerificationStore } from "../verification/store.js";
 import { createPgVerificationStore } from "../verification/store-pg.js";
 import { kycProviderFromEnv, KycProviderRefused } from "../verification/kyc.js";
-import { createContactService, createMemoryContactStore, otpSecretFromEnv, otpSendersFromEnv, OtpSenderRefused } from "../verification/contact.js";
+import { createContactService, createMemoryContactStore, otpIssueLimitsFromEnv, OtpLimitsRefused, otpSecretFromEnv, otpSendersFromEnv, OtpSenderRefused, type OtpIssueLimits } from "../verification/contact.js";
 import { coreLinksClientFromEnv, CoreLinksConfigRefused, createCoreLinkService, createMemoryCoreLinkStore } from "../verification/core-links.js";
 import { createPgContactStore, createPgCoreLinkStore, writeTrustOutbox } from "../verification/contact-pg.js";
 import { verificationChangedEvent } from "../events/trust-verification.js";
@@ -81,13 +81,15 @@ export function bootFromEnv(
   // TR-10: منفذا الإرسالِ (`fake` خارجَ الإنتاجِ وحدَه) ومفتاحُ HMAC للرموز، وعميلُ Core لربطِ الحساب.
   let senders;
   let otpSecret;
+  let otpLimits: OtpIssueLimits;
   let coreLinksClient;
   try {
     senders = otpSendersFromEnv(env);
     otpSecret = otpSecretFromEnv(env, senders.email !== null || senders.sms !== null);
+    otpLimits = otpIssueLimitsFromEnv(env);
     coreLinksClient = coreLinksClientFromEnv(env, fetchImpl);
   } catch (error) {
-    if (error instanceof OtpSenderRefused || error instanceof CoreLinksConfigRefused) throw new DevAuthRefused(error.message);
+    if (error instanceof OtpSenderRefused || error instanceof OtpLimitsRefused || error instanceof CoreLinksConfigRefused) throw new DevAuthRefused(error.message);
     throw error;
   }
   const verification = createVerificationService({
@@ -101,7 +103,7 @@ export function bootFromEnv(
     onLevelChange: (change) => [verificationChangedEvent(change)],
   });
   const contactStore = pool ? createPgContactStore(pool, { onError: logStoreError("contact") }) : createMemoryContactStore();
-  const contact = createContactService({ store: contactStore, verification, senders, secret: otpSecret });
+  const contact = createContactService({ store: contactStore, verification, senders, secret: otpSecret, limits: otpLimits });
   const coreLinks = createCoreLinkService({
     contact: contactStore,
     links: pool ? createPgCoreLinkStore(pool, { onError: logStoreError("core link") }) : createMemoryCoreLinkStore(),
@@ -134,6 +136,8 @@ export function bootFromEnv(
     ...(coreEvents ? { coreEvents } : {}),
     // التسجيلُ والصفحةُ التطويريّانِ لا يوجدانِ إلّا في وضعِ التطوير؛ في وضعِ Core يعودانِ مساراً مجهولاً.
     ...(dev ? { devEnrollment: store, web: { dir: env.TRUST_WEB_DIR ?? "web" } } : {}),
+    // صفحةُ الحسابِ الأصيل (F-T02): لا تُرسِلُ `x-identity-id` ولا تملكُ تسجيلاً تطويريّاً؛ تُصادِقُ بـ`Bearer` وحدَه.
+    ...(auth.mode === "native" ? { web: { dir: env.TRUST_WEB_DIR ?? "web", variant: "account" as const } } : {}),
   });
   if (pool) server.on("close", () => void pool.end());
   const storeText = pool ? "postgres store" : "memory store";
@@ -146,7 +150,7 @@ export function bootFromEnv(
   return {
     server,
     banner: auth.mode === "native"
-      ? `wasla-trust: native Trust accounts and sessions (fail-closed), ${storeText}${qrText}, no dev enrollment, no dev page.`
+      ? `wasla-trust: native Trust accounts and sessions (fail-closed), ${storeText}${qrText}, no dev enrollment, account page on /.`
       : dev
       ? `wasla-trust: DEV MODE — UNSAFE x-identity-id auth, dev enrollment on, ${storeText}${qrText}, dev page on /. Never expose this process to a network.`
       : `wasla-trust: core session auth (fail-closed), ${storeText}${qrText}, no dev enrollment, no dev page.`,

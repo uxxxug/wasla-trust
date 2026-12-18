@@ -12,6 +12,11 @@
   box-sizing: border-box;
 }
 
+/* `hidden` يغلبُ كلَّ `display` في الصفحة (مثل `.grid`)؛ بدونِه يبقى القسمُ المخفيُّ ظاهراً. */
+[hidden] {
+  display: none !important;
+}
+
 body {
   margin: 0 auto;
   max-width: 68rem;

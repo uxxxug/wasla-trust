@@ -177,8 +177,8 @@ accountConformance("native accounts hardening", (backend) => {
     }
 
     const audit = await world.service.auditLog(admin.token, member.account.account_id);
-    expect(audit.ok && audit.value.every((e) => e.account_id === member.account.account_id)).toBe(true);
-    expect(audit.ok && audit.value.length).toBeGreaterThan(0);
+    expect(audit.ok && audit.value.entries.every((e) => e.account_id === member.account.account_id)).toBe(true);
+    expect(audit.ok && audit.value.entries.length).toBeGreaterThan(0);
     expect(await world.service.auditLog(admin.token, "not-a-uuid")).toEqual({ ok: false, error: "INVALID_REQUEST" });
   });
 

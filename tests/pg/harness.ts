@@ -41,3 +41,26 @@ export async function scratchSchema(): Promise<Scratch> {
     },
   };
 }
+
+/**
+ * تفريغُ جداولِ مخطّطِ الاختبارِ بينَ العوالم. `0011` يرفضُ `truncate` على جداولَ يصلُها `cascade` من `trust_account`
+ * (F-17)، فيعطّلُ هذا المساعدُ مشغّلاتِها **داخلَ معاملةٍ واحدة** ثمّ يعيدُها — بصلاحيّةِ مالكِ الجدولِ في المخطّطِ المؤقّت
+ * وحدَه. وهذا بالضبطِ حدُّ نموذجِ التهديدِ الموثَّقِ في `0011`: الحارسُ لا يحمي من المالك. لا يُستعمَلُ خارجَ الاختبار.
+ */
+export const TRUNCATE_GUARDED = ["trust_account_audit", "trust_contact_otp", "trust_verification_case", "trust_otp_limit_event"] as const;
+
+export async function truncateForTest(pool: pg.Pool, tables: string): Promise<void> {
+  const c = await pool.connect();
+  try {
+    await c.query("begin");
+    for (const t of TRUNCATE_GUARDED) await c.query(`alter table ${t} disable trigger user`);
+    await c.query(`truncate ${tables} restart identity cascade`);
+    for (const t of TRUNCATE_GUARDED) await c.query(`alter table ${t} enable trigger user`);
+    await c.query("commit");
+  } catch (error) {
+    await c.query("rollback");
+    throw error;
+  } finally {
+    c.release();
+  }
+}
