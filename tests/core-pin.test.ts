@@ -17,7 +17,7 @@ describe("Core contract pin", () => {
     expect(pin.core_sha).toMatch(/^[0-9a-f]{40}$/);
     const pinned = [...ci.matchAll(/WASLA_CORE_SHA:\s*([0-9a-f]{40})/g)].map((m) => m[1]);
     expect(pinned).toEqual([pin.core_sha]);
-    const fetched = [...ci.matchAll(/fetch core uxxxug\/wasla-core ([0-9a-f]{40})/g)].map((m) => m[1]);
+    const fetched = [...ci.matchAll(/fetch core waslah-app\/core ([0-9a-f]{40})/g)].map((m) => m[1]);
     expect(fetched).toEqual([pin.core_sha]);
   });
 

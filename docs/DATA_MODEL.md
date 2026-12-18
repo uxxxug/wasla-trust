@@ -18,8 +18,8 @@
 | `trust_inbound_event` | Trust | Core (`core.identity.verified` v1، TR-7) | **صندوقُ الوارد**: صفٌّ واحدٌ لكلِّ `event_id` (مفتاحٌ أساسيّ)، ونوعُه وإصدارُه و`entity_id` و`occurred_at` و`body_sha256` (بصمةُ البايتاتِ الموقَّعةِ لا الجسم، لتمييزِ التكرارِ من تبديلِ حدثٍ مسجَّل) و`outcome` (`applied`/`stale`) |
 | `trust_identity_verification` | **إسقاطٌ** لما أعلنَه Core | Core (`core.identity.verified` v1) | حالةُ التوثيقِ الدائمة لكلِّ `identity_id`: `principal_id`، `status` (مفردةٌ مغلقة: `verified`)، `channel_type`، `verified_at`، `source_event_id` (مفتاحٌ أجنبيٌّ إلى `trust_inbound_event`)، `source_occurred_at` (للترتيب). **بلا مفتاحٍ أجنبيٍّ إلى `trust_person`**: الحدثُ يصلُ عندَ إنشاءِ الهويّةِ في Core وقد يسبقُ وجودَ الشخصِ في Trust؛ والمشغّلُ `trust_person_verification_from_core` (قبلَ الإدراج) يعطي الشخصَ الذي يصلُ لاحقاً حالتَه |
 | `trust_account` | Trust | تسجيلٌ أصيل (TR-8) | حسابُ Trust أصيل: `account_id` (UUID)، `email` موحَّدٌ فريد، `password_hash` بصيغةِ `scrypt$N$r$p$salt$hash`، `role` (`member`/`reviewer`/`admin`)، `status` (`active`/`suspended`)، وطابعا الإنشاءِ والتحديث. **لا `identity_id` ولا مفتاحَ أجنبيَّ إلى `trust_person`** |
-| `trust_account_session` | Trust | النظام (TR-8) | جلسةُ حسابٍ: `token_hash` (sha256 للرمزِ المعتمِ وحدَه، فريد)، `created_at`، `expires_at`، و`revoked_at`. قيدُ عمرٍ صريحٌ يمنعُ جلسةً تنتهي قبلَ أن تبدأ |
-| `trust_account_recovery_token` | Trust | النظام (TR-8) | رمزُ استعادةِ وصولٍ لمرّةٍ واحدة: تجزئةُ الرمزِ وحدَها، وسقفُ عمر، و`used_at` يُمنعُ به إعادةُ الاستعمال. **منذ 2026-12-13** الاستعادةُ الناجحةُ وتغييرُ كلمةِ المرورِ يضبطانِ `used_at` لكلِّ رمزٍ معلَّقٍ للحسابِ في المعاملةِ نفسِها، ورمزُ حسابٍ موقوفٍ يُستهلَكُ ولا يغيّرُ كلمةَ المرور |
+| `trust_account_session` | Trust | النظام (TR-8) | جلسةُ حسابٍ: `token_hash` (sha256 للرمزِ المعتمِ وحدَه، فريد)، `created_at`، `expires_at`، و`revoked_at`. قيدُ عمرٍ صريحٌ يمنعُ جلسةً تنتهي قبلَ أن تبدأ. **منذ 2026-12-16 (F-T01)** إيقافُ الحسابِ يضبطُ `revoked_at` لكلِّ جلساتِه الحيّةِ في المعاملةِ نفسِها، فلا تعودُ بإعادةِ التفعيل |
+| `trust_account_recovery_token` | Trust | النظام (TR-8) | رمزُ استعادةِ وصولٍ لمرّةٍ واحدة: تجزئةُ الرمزِ وحدَها، وسقفُ عمر، و`used_at` يُمنعُ به إعادةُ الاستعمال. **منذ 2026-12-13** الاستعادةُ الناجحةُ وتغييرُ كلمةِ المرورِ يضبطانِ `used_at` لكلِّ رمزٍ معلَّقٍ للحسابِ في المعاملةِ نفسِها، ورمزُ حسابٍ موقوفٍ يُستهلَكُ ولا يغيّرُ كلمةَ المرور؛ و**منذ 2026-12-16** الإيقافُ نفسُه يضبطُ `used_at` لكلِّ رمزٍ معلَّق |
 | `trust_auth_attempt` | Trust | النظام (TR-8) | محاولاتُ دخولٍ واستعادةٍ وتسجيل: `scope` (`login`/`recovery` مفتاحُهما sha256 للبريد؛ و`login_client`/`register_client` منذ `0005` مفتاحُهما sha256 لعنوانِ العميل)، و`key_hash` (تجزئةٌ لا البريدُ ولا العنوانُ نفسُه)، و`account_id` (يصيرُ `null` بحذفِ الحساب)، و`result` (`failed`/`succeeded`/`blocked`)، و`created_at` أساسُ النافذةِ الزمنيّةِ لحدِّ التخمين. **منذ 2026-12-13** يُدرَجُ الصفُّ **قبلَ** التحقّقِ تحتَ قفلٍ استشاريٍّ على `(scope, key_hash)` بنتيجةِ `failed` (حجزٌ تشاؤميّ)، ثمّ يُحدَّثُ `result` و`account_id` بنتيجةِ المحاولة؛ لا هجرةَ جديدة العدُّ بلا تصفيةٍ (الاستعادة، تسجيلُ العميل) لا يشملُ `blocked` (2026-12-13). |
 | `trust_account_audit` | Trust | النظام (TR-8) | سجلُّ تدقيقِ الحساباتِ إلحاقيٌّ فقط: `event` بمفرداتٍ مغلقة (`account.*`/`session.*`/`login.*`/`recovery.*`)، و`account_id` و`actor_account_id`، و`detail` ≤ 200، و`created_at`. مشغّلٌ يرفضُ `update` و`delete`. لا كلمةَ مرورٍ ولا رمزَ جلسةٍ فيه |
 | `trust_verification_case` | Trust | الحساب والمراجع (TR-9) | قضيّةُ تحقّق: `kind` (`account`/`identity`/`provider`)، `status` بآلةٍ مغلقة، `version`، `evidence` (نوعُ الوثيقة، البلد، آخرُ أربع — **لا رقمَ كاملاً**)، مرجعُ المزوّدِ ونتيجتُه، الإسناد، طلبُ المعلومات ومهلتُه، القرار، صلاحيّةُ الموافقة، الإبطال، `evidence_purged_at` و`erased_at`. مفاتيحُ أجنبيّةٌ إلى `trust_account` |
@@ -147,6 +147,21 @@ Core وحدَه، لا عبرَ هذا العمود.
   - ثمّ يُلغي الحيّ، ثمّ يمحو، ثمّ يحذفُ القنوات.
 - مختبَرٌ في `tests/pg/contact-integrity.test.ts` (اختباران) و`tests/pg/schema.test.ts` و`tests/contact-http.test.ts`.
 - لا تراجعَ آليّ: الوجهاتُ الممحوّةُ لا تُستعاد (هذا هوَ المقصود).
+
+### ١.٩ `0011_truncate_guards.sql` (حارسُ `truncate`، F-17، 2026-12-15)
+
+- دالّةٌ عامّة `trust_no_truncate()` ومشغّلُ `before truncate` على `trust_contact_otp` و`trust_verification_case` و`trust_account_audit`.
+- السبب: هذه الجداولُ ترفضُ `delete`/`update` لكلِّ صفّ، لكنَّ مشغّلاتِ الصفِّ لا تعملُ مع `truncate`، و`truncate trust_account cascade` كانَ يمحوها كلَّها بصمت.
+- **حدُّ نموذجِ التهديد:** الحارسُ يصدُّ الشيفرةَ والدورَ التطبيقيّ. **لا يحمي من مالكِ الجدولِ ولا من superuser**: كلاهما يستطيعُ `alter table … disable trigger` أو `session_replication_role = replica`. الحمايةُ من المالكِ تحتاجُ مرساةً خارجَ القاعدة (كـF-18 في Tools).
+- مساعدُ الاختبار `truncateForTest` (`tests/pg/harness.ts`) يعطّلُ المشغّلاتِ داخلَ معاملةٍ في المخطّطِ المؤقّتِ وحدَه، وهذا يُثبتُ الحدَّ نفسَه.
+
+### ١.١٠ `0012_otp_issue_limits.sql` (حدودُ إصدارِ OTP متعدّدةُ المستويات، F-16، 2026-12-15)
+
+- فهرسان على `trust_contact_otp`: ‏`(account_id, created_at)` و`(account_id, destination_hash, created_at)`.
+- `trust_otp_issue_source(source_hash, created_at)`: عدّادُ مصدرٍ بلا عنوانٍ ولا حسابٍ ولا وجهة. `source_hash = HMAC-SHA256(TRUST_OTP_SECRET, "otp-source:" + client)`. لا يُكتَبُ صفٌّ إلّا إن فُعِّلَ حدُّ المصدر.
+- `trust_otp_limit_event(event_id, account_id → trust_account, tier, created_at)`: سجلُّ الرفضِ بلا رمزٍ ولا وجهةٍ ولا مصدر. `tier` من قائمةٍ مغلقة. يُحذَفُ مع الحسابِ في المحو، و`truncate` مرفوض.
+- الأقفالُ الاستشاريّةُ بترتيبٍ ثابت: الحسابُ كلُّه ← (الحساب، القناة) ← الوجهة ← المصدر، ثمّ استعلامُ عدٍّ واحدٌ بـ`filter`.
+- لا تراجعَ آليّ.
 
 ## ٣. مخزنُ PostgreSQL
 

@@ -350,6 +350,7 @@ export function createTrustHandler(options: TrustAppOptions): Handler {
           ...(options.coreLinks ? { coreLinks: options.coreLinks } : {}),
           send,
           body,
+          client: (r) => clientOf(r, trustProxy),
         },
         request,
         response,

@@ -117,7 +117,8 @@
 - **الأدوارُ** قائمةٌ مغلقة: `member` (افتراضيُّ التسجيل) و`reviewer` و`admin`؛ ولا يُرقّي أحدٌ نفسَه:
   تغييرُ الدورِ والحالةِ عبرَ `PATCH` للمديرِ وحدَه، ويرفضُ المديرُ تغييرَ حسابِه.
 - **الحياةُ:** `active` و`suspended`. الحسابُ الموقوفُ لا يدخلُ (`403 ACCOUNT_SUSPENDED`) وجلساتُه القائمةُ
-  تصيرُ `401` فوراً لأنّ كلَّ طلبٍ يقرأُ حالةَ الحسابِ من المخزن. الإيقافُ وإعادةُ التفعيلِ حدثانِ في السجلّ.
+  تصيرُ `401` فوراً لأنّ كلَّ طلبٍ يقرأُ حالةَ الحسابِ من المخزن، والإيقافُ نفسُه يُبطِلُ كلَّ جلساتِ الحسابِ ورموزَ
+  استعادتِه المعلَّقة، فإعادةُ التفعيلِ لا تُحيي أيّاً منها ويدخلُ صاحبُ الحسابِ من جديد. الإيقافُ وإعادةُ التفعيلِ حدثانِ في السجلّ.
 - **الجلسةُ** 12 ساعةً، والرمزُ 32 بايتاً عشوائيّةً ولا يُحفَظُ إلّا `sha256` منه. `logout` يُبطلُ الجلسةَ
   الحاليةَ وحدَها؛ والاستعادةُ تُبطلُ كلَّ جلساتِ الحسابِ في معاملةٍ واحدة.
 - **حدُّ المحاولات:** خمسُ محاولاتِ دخولٍ فاشلةٍ للبريدِ نفسِه في 15 دقيقةً ⇒ `429 RATE_LIMITED`
@@ -178,7 +179,7 @@
 
 | المسار | الجسم | الأجوبة |
 | --- | --- | --- |
-| `POST /v1/verification/contact/otp` | `{channel:"email"\|"phone", destination}` (الهاتفُ E.164) | `202 {otp_id, channel, destination_hint, expires_at}` · `400 INVALID_REQUEST` · `429 RATE_LIMITED` · `503 SENDER_UNAVAILABLE` (لا منفذَ للقناة) |
+| `POST /v1/verification/contact/otp` | `{channel:"email"\|"phone", destination}` (الهاتفُ E.164) | `202 {otp_id, channel, destination_hint, expires_at}` · `400 INVALID_REQUEST` · `429 RATE_LIMITED` (أيُّ مستوىً من حدودِ F-16 — الجسمُ نفسُه لكلِّ المستويات، `docs/VERIFICATION.md` §٧.١) · `503 SENDER_UNAVAILABLE` (لا منفذَ للقناة) |
 | `POST /v1/verification/contact/otp/confirm` | `{otp_id, code}` (ستُّ خانات) | `200 {channel:{channel, destination_hint, verified_at}, level}` · `404 NOT_FOUND` · `409 OTP_USED`/`OTP_LOCKED` · `410 OTP_EXPIRED` · `422 OTP_MISMATCH {attempts_remaining}` · `503` |
 | `GET /v1/verification/contact/channels` | — | `200 {channels:[{channel, destination_hint, verified_at}]}` |
 | `POST /v1/verification/contact/approve` | — | `200` المستوى (إعادةُ اعتمادٍ آمنةٌ إن تعذّرَ بعدَ الاستهلاك) · `404` بلا قناةٍ موثَّقة |

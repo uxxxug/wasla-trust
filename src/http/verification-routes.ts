@@ -89,6 +89,8 @@ export interface VerificationRouteDeps {
   readonly coreLinks?: CoreLinkService;
   readonly send: (response: ServerResponse, status: number, body: unknown) => void;
   readonly body: (request: IncomingMessage) => Promise<unknown | null>;
+  /** مصدرُ الطلبِ لحدِّ المصدرِ في إصدارِ OTP (F-16) — `clientOf` في `app.ts`، أو `null` بلا إشارة. */
+  readonly client?: (request: IncomingMessage) => string | null;
 }
 
 const CASE = /^\/v1\/verification\/cases\/([^/]+)(?:\/(submit|withdraw|respond))?$/;
@@ -139,7 +141,7 @@ export async function handleVerificationRoute(
       send(response, 503, { code: "contact_unavailable" });
       return true;
     }
-    if (path === "/v1/verification/contact/otp" && method === "POST") replyContact(await contact.issue(p.account_id, await deps.body(request)), 202);
+    if (path === "/v1/verification/contact/otp" && method === "POST") replyContact(await contact.issue(p.account_id, await deps.body(request), { client: deps.client?.(request) ?? null }), 202);
     else if (path === "/v1/verification/contact/otp/confirm" && method === "POST") replyContact(await contact.confirm(p.account_id, await deps.body(request)));
     else if (path === "/v1/verification/contact/channels" && method === "GET") replyContact(await contact.channels(p.account_id), 200, (channels) => ({ channels }));
     else if (path === "/v1/verification/contact/approve" && method === "POST") replyContact(await contact.approve(p.account_id));

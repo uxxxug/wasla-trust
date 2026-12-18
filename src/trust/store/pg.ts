@@ -1245,6 +1245,20 @@ export function createPgTrustStore(pool: PgPool, options: PgTrustStoreOptions = 
         );
         const row = rows[0];
         if (row === undefined) return null;
+        if (status === "suspended") {
+          // الإيقافُ يُسقِطُ كلَّ جلسةٍ ورمزِ استعادةٍ قائمٍ في المعاملةِ نفسِها (F-T01): إعادةُ التفعيلِ لا تُحيي
+          // رمزاً صدرَ قبلَ الإيقاف، فرمزٌ مسروقٌ لا يعودُ صالحاً.
+          await c.query(
+            `update trust_account_session set revoked_at = $2::timestamptz
+              where account_id = $1::uuid and revoked_at is null`,
+            [accountId, at],
+          );
+          await c.query(
+            `update trust_account_recovery_token set used_at = $2::timestamptz
+              where account_id = $1::uuid and used_at is null`,
+            [accountId, at],
+          );
+        }
         await writeAudit(c, at, audit);
         return accountFrom(row);
       });
