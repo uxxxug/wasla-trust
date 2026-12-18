@@ -1066,6 +1066,15 @@ export function createMemoryTrustStore(options: MemoryTrustStoreOptions = {}): M
         updated_at: at.toISOString(),
       };
       accounts.set(accountId, updated);
+      if (status === "suspended") {
+        // مثلُ PostgreSQL (F-T01): الإيقافُ يُسقِطُ الجلساتِ ورموزَ الاستعادةِ القائمة.
+        dropRecoveryTokens(accountId, at);
+        for (const [id, session] of [...sessions.entries()]) {
+          if (session.account_id === accountId && session.revoked_at === null) {
+            sessions.set(id, { ...session, revoked_at: at.toISOString() });
+          }
+        }
+      }
       recordAudit(audit, at.toISOString());
       return ok(updated);
     },
