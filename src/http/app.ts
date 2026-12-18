@@ -45,17 +45,33 @@ import { CORE_EVENTS_PATH } from "../events/receiver.js";
 const BODY_LIMIT = 8 * 1024;
 
 /** أسماءٌ ثلاثٌ فقط: لا يُشتَقُّ مسارٌ من الطلبِ فلا هروبَ من المجلّد. */
-const WEB_FILES: Readonly<Record<string, { readonly file: string; readonly type: string }>> = {
+const DEV_WEB_FILES: Readonly<Record<string, { readonly file: string; readonly type: string }>> = {
   "/": { file: "index.html", type: "text/html; charset=utf-8" },
   "/app.js": { file: "app.js", type: "text/javascript; charset=utf-8" },
   "/app.css": { file: "app.css", type: "text/css; charset=utf-8" },
 };
 
+/**
+ * صفحةُ الحسابِ الأصيل (`TRUST_AUTH_MODE=native`): تُصادِقُ بـ`Bearer` من `/v1/auth/*`، ولا ترسلُ
+ * `x-identity-id` ولا تملكُ أدواتِ التسجيلِ التطويريّ. الأسماءُ ثابتةٌ كذلك؛ `app.css` مشترَك.
+ */
+const ACCOUNT_WEB_FILES: Readonly<Record<string, { readonly file: string; readonly type: string }>> = {
+  "/": { file: "account/index.html", type: "text/html; charset=utf-8" },
+  "/account.js": { file: "account/account.js", type: "text/javascript; charset=utf-8" },
+  "/app.css": { file: "app.css", type: "text/css; charset=utf-8" },
+};
+
+export type WebVariant = "dev" | "account";
+
+function webFiles(variant: WebVariant | undefined): Readonly<Record<string, { readonly file: string; readonly type: string }>> {
+  return variant === "account" ? ACCOUNT_WEB_FILES : DEV_WEB_FILES;
+}
+
 const WEB_CSP =
   "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 
-async function sendWeb(dir: string, path: string, response: ServerResponse): Promise<void> {
-  const entry = WEB_FILES[path];
+async function sendWeb(dir: string, variant: WebVariant | undefined, path: string, response: ServerResponse): Promise<void> {
+  const entry = webFiles(variant)[path];
   if (entry === undefined) {
     send(response, 404, { code: "not_found" });
     return;
@@ -85,7 +101,8 @@ export interface TrustAppOptions {
   /** للتطويرِ وحدَه؛ غيابُه يجعلُ `POST /v1/dev/enrollments` يعودُ `404` كأيِّ مسارٍ مجهول. */
   readonly devEnrollment?: DevEnrollment;
   /** صفحةُ التطويرِ الدنيا (TR-4): تُخدَمُ من هذا المجلّدِ بأسماءٍ ثلاثةٍ ثابتةٍ، فلا مسارَ يُبنى من الطلب. */
-  readonly web?: { readonly dir: string };
+  /** `variant` يختارُ الصفحة: `dev` (الافتراضيّ، صفحةُ التطوير) أو `account` (صفحةُ الحسابِ الأصيل). */
+  readonly web?: { readonly dir: string; readonly variant?: WebVariant };
   readonly languageOf?: (request: IncomingMessage) => string;
   /**
    * TR-7: مستلمُ أحداثِ Core (`createCoreEventReceiver`) على `POST /v1/events/core`. مصادقتُه HMAC سرِّ
@@ -209,8 +226,8 @@ export function createTrustHandler(options: TrustAppOptions): Handler {
       send(response, 200, { ok: true });
       return;
     }
-    if (options.web !== undefined && request.method === "GET" && WEB_FILES[path] !== undefined) {
-      await sendWeb(options.web.dir, path, response);
+    if (options.web !== undefined && request.method === "GET" && webFiles(options.web.variant)[path] !== undefined) {
+      await sendWeb(options.web.dir, options.web.variant, path, response);
       return;
     }
     if (path === "/v1/dev/enrollments" && request.method === "POST" && options.devEnrollment) {
@@ -319,9 +336,12 @@ export function createTrustHandler(options: TrustAppOptions): Handler {
         return;
       }
       if (path === "/v1/auth/audit" && request.method === "GET") {
-        const result = await accounts.auditLog(token, url.searchParams.get("account_id"));
+        const result = await accounts.auditLog(token, url.searchParams.get("account_id"), {
+          limit: url.searchParams.get("limit"),
+          after: url.searchParams.get("after"),
+        });
         if (!result.ok) return fail(result.error);
-        send(response, 200, { entries: result.value });
+        send(response, 200, result.value);
         return;
       }
       send(response, 404, { code: "not_found" });
@@ -351,6 +371,7 @@ export function createTrustHandler(options: TrustAppOptions): Handler {
           ...(options.coreErasure ? { coreErasure: options.coreErasure } : {}),
           send,
           body,
+          client: (r) => clientOf(r, trustProxy),
         },
         request,
         response,

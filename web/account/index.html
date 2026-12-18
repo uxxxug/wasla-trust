@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="referrer" content="no-referrer" />
+    <title>Wasla Trust — حسابي</title>
+    <link rel="stylesheet" href="/app.css" />
+  </head>
+  <body>
+    <header>
+      <h1>Wasla Trust</h1>
+      <p class="hint">حسابُ Trust مستقلٌّ: بريدُك وكلمةُ مرورِك هنا لا يشاركُهما أيُّ منتجٍ آخر.</p>
+    </header>
+
+    <main>
+      <section id="signed-out" class="grid" aria-label="الدخول والتسجيل">
+        <section class="panel" aria-labelledby="login-title">
+          <h2 id="login-title">الدخول</h2>
+          <form id="login-form" novalidate>
+            <label for="login-email">البريد الإلكتروني</label>
+            <input id="login-email" type="email" autocomplete="username" dir="ltr" required />
+            <label for="login-password">كلمة المرور</label>
+            <input id="login-password" type="password" autocomplete="current-password" dir="ltr" required />
+            <button type="submit">ادخل</button>
+          </form>
+        </section>
+
+        <section class="panel" aria-labelledby="register-title">
+          <h2 id="register-title">حسابٌ جديد</h2>
+          <form id="register-form" novalidate>
+            <label for="register-email">البريد الإلكتروني</label>
+            <input id="register-email" type="email" autocomplete="email" dir="ltr" required />
+            <label for="register-password">كلمة المرور (12 حرفاً على الأقل)</label>
+            <input id="register-password" type="password" autocomplete="new-password" dir="ltr" minlength="12" required />
+            <label for="register-name">الاسم المعروض في بطاقتك (اختياري)</label>
+            <input id="register-name" maxlength="80" autocomplete="name" />
+            <button type="submit">أنشئ الحساب</button>
+          </form>
+        </section>
+
+        <section class="panel" aria-labelledby="recover-title">
+          <h2 id="recover-title">نسيتُ كلمة المرور</h2>
+          <form id="recover-form" novalidate>
+            <label for="recover-email">البريد الإلكتروني</label>
+            <input id="recover-email" type="email" autocomplete="email" dir="ltr" required />
+            <button type="submit" class="secondary">أرسل رابط الاستعادة</button>
+          </form>
+        </section>
+      </section>
+
+      <section id="signed-in" class="grid" aria-label="حسابي" hidden>
+        <section class="panel" aria-labelledby="me-title">
+          <h2 id="me-title">حسابي</h2>
+          <p id="me" class="hint"></p>
+          <div class="actions">
+            <button type="button" id="logout" class="secondary">اخرج</button>
+          </div>
+        </section>
+
+        <section class="panel" aria-labelledby="card-title">
+          <h2 id="card-title">بطاقتي</h2>
+          <div id="my-card" class="card-body"></div>
+          <div class="actions">
+            <button type="button" id="rotate" class="secondary">دوّر رمز QR</button>
+          </div>
+        </section>
+
+        <section class="panel" aria-labelledby="sessions-title">
+          <h2 id="sessions-title">جلساتي</h2>
+          <div id="sessions"></div>
+          <div class="actions">
+            <button type="button" id="revoke-others" class="secondary">أنهِ كلَّ الجلساتِ الأخرى</button>
+          </div>
+        </section>
+      </section>
+    </main>
+
+    <p id="log" class="log" role="status" aria-live="polite"></p>
+    <script src="/account.js" defer></script>
+  </body>
+</html>

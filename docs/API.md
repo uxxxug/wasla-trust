@@ -20,6 +20,7 @@
 | `GET /health` | فحصُ حياة، بلا مصادقة | — | `200 {ok:true}` |
 | `GET /` | **صفحةُ التطويرِ الدنيا** (TR-4): تُخدَمُ من `web/` فقط حينَ يُحقَنُ `web` في الخادم (`TRUST_WEB_DIR`، افتراضياً `web`)، وذلك في الوضعِ التطويريِّ وحدَه؛ في وضعِ Core لا تُحقَنُ فيعودُ المسارُ `401`. بلا مصادقةٍ ولا بيانات | — | `200 text/html` · `404` حينَ لا صفحةَ |
 | `GET /app.js` · `GET /app.css` | ملفّا الصفحةِ وحدَهما. أسماءٌ ثلاثةٌ ثابتة: لا يُشتَقُّ مسارٌ من الطلبِ فلا هروبَ من المجلّد | — | `200` بنوعِه · `404` |
+| `GET /` · `GET /account.js` · `GET /app.css` (وضعُ `TRUST_AUTH_MODE=native`) | **صفحةُ الحسابِ الأصيل** (F-T02، 2026-12-16): `web/account/index.html` و`web/account/account.js` و`web/app.css` المشترَك، بالرؤوسِ نفسِها. تستعملُ `/v1/auth/register|login|logout|session|sessions|sessions/revoke-others|sessions/:id/revoke|recover/request` و`/v1/me/card` و`/v1/me/card/qr.svg` و`card.rotate_qr` بـ`Authorization: Bearer` وحدَه؛ الرمزُ في ذاكرةِ الصفحةِ لا في `localStorage`/`sessionStorage`/كعكة، فإعادةُ التحميلِ تُخرِج. `/app.js` (سكربتُ التطوير) لا يُخدَمُ في هذا الوضع فيعودُ `401`، و`/account.js` لا يُخدَمُ في وضعِ التطوير. في وضعِ Core لا صفحة | — | `200` بنوعِه · `401` لكلِّ اسمٍ آخر |
 | `POST /v1/dev/enrollments` | **تطويريٌّ فقط** (TR-2): تسجيلُ شخصٍ يحاكي إسقاطَ هويّةِ Core. بلا مصادقة. لا يوجدُ إلّا حينَ `TRUST_DEV_AUTH=1`، وإلّا فهو مسارٌ مجهول (`401` بلا رأس، `404` به) | `{display_name}` (1–80) و`identity_verified?` (منطقيّ، الافتراضيّ `false`) ولا مفتاحَ آخر | `201 {identity_id, wasla_code}` · `400 invalid_request` · `503` |
 | `POST /v1/events/core` | **مستلمُ أحداثِ Core** (TR-7): `core.identity.verified` v1 كما يسلّمُه `DeliveryWorker` في Core. **لا مصادقةَ بحامل**: الأصلُ يثبتُ بـ`x-wasla-signature` (HMAC-SHA256 على البايتاتِ الخامِ بسرِّ الاشتراك، مقارنةٌ ثابتةُ الزمن) ويُطابَقُ `x-wasla-event-id` بـ`event_id` في الجسم. حدُّ الجسمِ 64 KiB. لا يُركَّبُ إلّا حينَ `CORE_EVENT_SIGNING_SECRET` (≥ 32)، وإلّا فهو مسارٌ مجهول. Core يشترطُ `https`، فيُنشَرُ خلفَ إنهاءِ TLS. جدولُ الأجوبةِ وسببُ كلٍّ منها في `docs/EVENTS.md` §١.١ | ظرفُ الحدثِ كما يرسلُه Core | `200 {outcome:"applied"\|"duplicate"\|"stale"}` · `401 invalid_signature` · `409 event_id_conflict` · `413` · `422 invalid_event\|unsupported_event` · `503 store_unavailable` |
 | `POST /v1/auth/register` | **تسجيلُ حسابٍ أصيلٍ** (TR-8): بريدٌ وكلمةُ مرورٍ، بلا صلةٍ بـCore. التجزئةُ `scrypt` والجلسةُ تُصدَرُ فوراً — التفصيلُ في §٥ | `{email, password, display_name?}` ولا مفتاحَ آخر (`display_name` 1–80 بلا محارفِ تحكّم) | `201` منحُ جلسة + `person:{wasla_code}` · `400 INVALID_REQUEST\|INVALID_EMAIL\|WEAK_PASSWORD` · `409 EMAIL_TAKEN` · `429 RATE_LIMITED` (حدُّ العميل) · `503 ACCOUNT_STORE_UNAVAILABLE` |
@@ -33,7 +34,7 @@
 | `POST /v1/auth/sessions/:session_id/revoke` | **إبطالُ جلسةٍ من جلساتي**؛ جلسةُ حسابٍ آخرَ أو المُبطَلةُ أو المعرّفُ المعيبُ سواءٌ | — | `204` · `401` · `404 NOT_FOUND` · `503` |
 | `POST /v1/auth/sessions/revoke-others` | **إبطالُ كلِّ جلساتي إلّا الحاليّة** | — | `200 {revoked}` · `401` · `503` |
 | `GET /v1/auth/accounts` | **قائمةُ الحسابات** للمديرِ وحدَه، مرتّبةً بالبريد، بصفحاتٍ بمؤشّر | `?limit=1..200` (افتراضياً 50) `&after=<email>` | `200 {accounts:[حسابٌ عامّ], next_after}` · `400` · `401` · `403 FORBIDDEN` · `503` |
-| `GET /v1/auth/audit` | **سجلُّ تدقيقِ الأمن** للمديرِ وحدَه، كلُّه أو لحسابٍ واحد | `?account_id=<uuid>` | `200 {entries:[{id, account_id, actor_account_id, event, detail, created_at}]}` · `400` · `401` · `403` · `503` |
+| `GET /v1/auth/audit` | **سجلُّ تدقيقِ الأمن** للمديرِ وحدَه، كلُّه أو لحسابٍ واحد، **صفحةً صفحة** بترتيبِ `id` تصاعدياً (2026-12-16: كانَ يعيدُ الجدولَ كلَّه بلا حدّ). `limit` من 1 إلى 200 (افتراضياً 100)؛ `after` هو `next_after` من الصفحةِ السابقة؛ `next_after: null` يعني أنّها الأخيرة | `?account_id=<uuid>&limit=<1..200>&after=<id>` | `200 {entries:[{id, account_id, actor_account_id, event, detail, created_at}], next_after}` · `400` (`limit`/`after`/`account_id` معيب) · `401` · `403` · `503` |
 | `PATCH /v1/auth/accounts/:account_id` | **إدارةُ حساب** (دورٌ أو حالة) للمديرِ وحدَه؛ لا يغيّرُ المديرُ نفسَه | `{status?}` أو `{role?}` | `200` حسابٌ عامّ · `400` · `401` · `403 FORBIDDEN` · `404 NOT_FOUND` · `503` |
 | `POST /v1/network/people` | بطاقةُ ثقةِ شخص («من هذا؟»، U-2) — الشكلُ في §٤ | `{wasla_code}` أو `{qr_token}` | `200` بطاقة · `200 {found:false}` · `503 WASLA_QR_UNAVAILABLE` (لا سرَّ توقيع) · `503 NETWORK_STORE_NOT_AVAILABLE` |
 | `GET /v1/network/overview` | نظرتي: علاقاتي ودوائري ودعواتي الواردة وتزكياتي المعطاةُ والمستلَمة وحدودي | — | `200` · `503` |
@@ -117,7 +118,8 @@
 - **الأدوارُ** قائمةٌ مغلقة: `member` (افتراضيُّ التسجيل) و`reviewer` و`admin`؛ ولا يُرقّي أحدٌ نفسَه:
   تغييرُ الدورِ والحالةِ عبرَ `PATCH` للمديرِ وحدَه، ويرفضُ المديرُ تغييرَ حسابِه.
 - **الحياةُ:** `active` و`suspended`. الحسابُ الموقوفُ لا يدخلُ (`403 ACCOUNT_SUSPENDED`) وجلساتُه القائمةُ
-  تصيرُ `401` فوراً لأنّ كلَّ طلبٍ يقرأُ حالةَ الحسابِ من المخزن. الإيقافُ وإعادةُ التفعيلِ حدثانِ في السجلّ.
+  تصيرُ `401` فوراً لأنّ كلَّ طلبٍ يقرأُ حالةَ الحسابِ من المخزن، والإيقافُ نفسُه يُبطِلُ كلَّ جلساتِ الحسابِ ورموزَ
+  استعادتِه المعلَّقة، فإعادةُ التفعيلِ لا تُحيي أيّاً منها ويدخلُ صاحبُ الحسابِ من جديد. الإيقافُ وإعادةُ التفعيلِ حدثانِ في السجلّ.
 - **الجلسةُ** 12 ساعةً، والرمزُ 32 بايتاً عشوائيّةً ولا يُحفَظُ إلّا `sha256` منه. `logout` يُبطلُ الجلسةَ
   الحاليةَ وحدَها؛ والاستعادةُ تُبطلُ كلَّ جلساتِ الحسابِ في معاملةٍ واحدة.
 - **حدُّ المحاولات:** خمسُ محاولاتِ دخولٍ فاشلةٍ للبريدِ نفسِه في 15 دقيقةً ⇒ `429 RATE_LIMITED`
@@ -178,7 +180,7 @@
 
 | المسار | الجسم | الأجوبة |
 | --- | --- | --- |
-| `POST /v1/verification/contact/otp` | `{channel:"email"\|"phone", destination}` (الهاتفُ E.164) | `202 {otp_id, channel, destination_hint, expires_at}` · `400 INVALID_REQUEST` · `429 RATE_LIMITED` · `503 SENDER_UNAVAILABLE` (لا منفذَ للقناة) |
+| `POST /v1/verification/contact/otp` | `{channel:"email"\|"phone", destination}` (الهاتفُ E.164) | `202 {otp_id, channel, destination_hint, expires_at}` · `400 INVALID_REQUEST` · `429 RATE_LIMITED` (أيُّ مستوىً من حدودِ F-16 — الجسمُ نفسُه لكلِّ المستويات، `docs/VERIFICATION.md` §٧.١) · `503 SENDER_UNAVAILABLE` (لا منفذَ للقناة) |
 | `POST /v1/verification/contact/otp/confirm` | `{otp_id, code}` (ستُّ خانات) | `200 {channel:{channel, destination_hint, verified_at}, level}` · `404 NOT_FOUND` · `409 OTP_USED`/`OTP_LOCKED` · `410 OTP_EXPIRED` · `422 OTP_MISMATCH {attempts_remaining}` · `503` |
 | `GET /v1/verification/contact/channels` | — | `200 {channels:[{channel, destination_hint, verified_at}]}` |
 | `POST /v1/verification/contact/approve` | — | `200` المستوى (إعادةُ اعتمادٍ آمنةٌ إن تعذّرَ بعدَ الاستهلاك) · `404` بلا قناةٍ موثَّقة |

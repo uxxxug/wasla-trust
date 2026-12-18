@@ -55,9 +55,9 @@ jobs:
             test -e "${dir}/${5}" || { echo "::error::${name} at ${sha} has no ${5}"; exit 1; }
             echo "${name} @ ${sha} ✓"
           }
-          fetch core uxxxug/wasla-core 38d42751215ad7e5e3dfc66c66cfc3d052f87e71 "$RUNNER_TEMP/src/core" db/migrations/0023_trust_network.sql
+          fetch core waslah-app/core 38d42751215ad7e5e3dfc66c66cfc3d052f87e71 "$RUNNER_TEMP/src/core" db/migrations/0023_trust_network.sql
           fetch move uxxxug/waslah-move 0b0bc8078afe1c4c71c64142f86b2b9388c3f1e3 "$RUNNER_TEMP/src/move" supabase/migrations
-          fetch move-pro uxxxug/wasla-move-pro 684aaa29b7408d1e2acddb658091c2d84c16b267 "$RUNNER_TEMP/src/move-pro" supabase/migrations
+          fetch move-pro waslah-app/move-pro 684aaa29b7408d1e2acddb658091c2d84c16b267 "$RUNNER_TEMP/src/move-pro" supabase/migrations
 
       - name: Schema drift against Core / Move / Move Pro (G-05 stage 2)
         run: |
@@ -154,7 +154,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          repository: uxxxug/wasla-core
+          repository: waslah-app/core
           ref: ${{ env.WASLA_CORE_SHA }}
           path: .core-src
           persist-credentials: false
