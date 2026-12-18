@@ -50,8 +50,10 @@ export const ACCOUNT_LIMITS = Object.freeze({
   maxFailedLoginsPerClient: 50,
   maxRegistrationsPerClient: 20,
   registrationWindowMs: 60 * 60 * 1000,
-  /** سقفُ صفحةِ قائمةِ الحساباتِ للمدير. */
+  /** سقفُ صفحةِ قائمةِ الحساباتِ وصفحةِ سجلِّ التدقيقِ للمدير. */
   maxListLimit: 200,
+  /** حجمُ صفحةِ سجلِّ التدقيقِ حينَ لا يُطلَبُ `limit`. */
+  defaultAuditLimit: 100,
 });
 
 export type AccountErrorCode =
@@ -253,7 +255,14 @@ export interface AccountStore {
     readonly at: Date;
     readonly audit: AuditEntryInput;
   }) => Promise<Result<AccountRecord | null, AccountStoreFailure>>;
-  readonly auditEntries: (accountId?: string) => Promise<Result<readonly AuditRecord[], AccountStoreFailure>>;
+  /**
+   * بترتيبِ `id` تصاعدياً. `page` يحصرُ القراءةَ في `id > afterId` وبحدٍّ أقصى `limit`؛ بدونِه يعودُ كلُّ شيء
+   * (للاختباراتِ والأدواتِ الداخليّة فقط — مسارُ HTTP يمرُّ دائماً بصفحة).
+   */
+  readonly auditEntries: (
+    accountId?: string,
+    page?: { readonly afterId: number | null; readonly limit: number },
+  ) => Promise<Result<readonly AuditRecord[], AccountStoreFailure>>;
 }
 
 export interface PublicAccount {
@@ -334,11 +343,15 @@ export interface AccountService {
     token: string | null,
     query: { readonly limit?: string | null; readonly after?: string | null },
   ) => Promise<Result<{ readonly accounts: readonly PublicAccount[]; readonly next_after: string | null }, AccountErrorCode>>;
-  /** للمديرِ وحدَه: سجلُّ التدقيقِ الأمنيّ (اختيارياً لحسابٍ واحد). لا كلمةَ مرورٍ ولا رمزَ فيه. */
+  /**
+   * للمديرِ وحدَه: صفحةٌ من سجلِّ التدقيقِ الأمنيّ (اختيارياً لحسابٍ واحد)، بترتيبِ `id`. لا كلمةَ مرورٍ ولا رمزَ
+   * فيه. `next_after` هو `id` آخرِ مدخلٍ حينَ تبقى بعدَه مدخلات، وإلّا `null`.
+   */
   readonly auditLog: (
     token: string | null,
     accountId: string | null,
-  ) => Promise<Result<readonly AuditRecord[], AccountErrorCode>>;
+    query?: { readonly limit?: string | null; readonly after?: string | null },
+  ) => Promise<Result<{ readonly entries: readonly AuditRecord[]; readonly next_after: string | null }, AccountErrorCode>>;
   /**
    * مَن صاحبُ هذا الرمز؟ للمصادقِ الأصيلِ على مساراتِ الشبكةِ والبطاقة: `account_id` أو
    * `UNAUTHENTICATED`، و`ACCOUNT_STORE_UNAVAILABLE` حينَ تعذّرَ الحكم (فيُردُّ 503 لا تمرير).
@@ -867,15 +880,31 @@ export function createAccountService(options: AccountServiceOptions): AccountSer
       return ok({ accounts: page.map(publicAccount), next_after: nextAfter });
     },
 
-    auditLog: async (token, accountId) => {
+    auditLog: async (token, accountId, query = {}) => {
       const at = now();
       const actor = await resolve(token, at);
       if (!actor.ok) return actor;
       if (actor.value.account.role !== "admin") return err("FORBIDDEN");
       if (accountId !== null && !UUID.test(accountId)) return err("INVALID_REQUEST");
-      const entries = await store.auditEntries(accountId === null ? undefined : accountId.toLowerCase());
+      // P3 (سجلُّ الثقة): كانَ الجوابُ الجدولَ كلَّه بلا حدّ، وهو جدولٌ إلحاقيٌّ ينمو مع كلِّ دخول.
+      const limitText = query.limit ?? null;
+      let limit: number = ACCOUNT_LIMITS.defaultAuditLimit;
+      if (limitText !== null) {
+        if (!/^[0-9]{1,4}$/.test(limitText)) return err("INVALID_REQUEST");
+        limit = Number(limitText);
+        if (limit < 1 || limit > ACCOUNT_LIMITS.maxListLimit) return err("INVALID_REQUEST");
+      }
+      const afterText = query.after ?? null;
+      if (afterText !== null && !/^[0-9]{1,15}$/.test(afterText)) return err("INVALID_REQUEST");
+      const afterId = afterText === null ? null : Number(afterText);
+      const entries = await store.auditEntries(accountId === null ? undefined : accountId.toLowerCase(), {
+        afterId,
+        limit: limit + 1,
+      });
       if (!entries.ok) return err("ACCOUNT_STORE_UNAVAILABLE");
-      return ok(entries.value);
+      const page = entries.value.slice(0, limit);
+      const nextAfter = entries.value.length > limit ? String(page[page.length - 1]!.id) : null;
+      return ok({ entries: page, next_after: nextAfter });
     },
 
     principal: async (token) => {

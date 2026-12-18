@@ -4,6 +4,9 @@ dist
 apps
 docs
 tests
-web
+# Only the native account page ships (web/account + web/app.css, served when
+# TRUST_AUTH_MODE=native); the dev page (x-identity-id) never enters the image.
+web/index.html
+web/app.js
 deploy
 *.md

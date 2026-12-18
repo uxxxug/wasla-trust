@@ -49,7 +49,7 @@ curl -XPOST localhost:8090/v1/dev/enrollments -H 'content-type: application/json
 | قواعدُ الشبكة (المستويات، الحدود، No Block Oracle، التزكيات) | منفَّذةٌ في مخزنِ الذاكرةِ ومختبَرة |
 | مخزنُ PostgreSQL | عاملٌ (TR-3): معاملةٌ لكلِّ أمر وقفلٌ استشاريٌّ للحصص؛ مجموعةُ المطابقةِ نفسُها خضراءُ على الذاكرة وPostgreSQL؛ يُستعمَلُ حينَ يوجدُ `DATABASE_URL` |
 | HTTP | خمسةُ مسارات + تسجيلٌ تطويريّ؛ البطاقةُ محايدةٌ بلا مفرداتِ Move؛ المصادقةُ بجلسةِ Core (TR-6، Fail-Closed) أو تطويريّةٌ محليّةٌ بـ`TRUST_DEV_AUTH=1`؛ لا إقلاعَ بلا أحدِهما |
-| بطاقتي ورمزُ QR | `GET /v1/me/card` و`GET /v1/me/card/qr.svg` و`card.rotate_qr` على المخزنين (TR-4)؛ **صفحةُ الويبِ لم تُبنَ بعد** (الجزءُ الثاني من TR-4) |
+| بطاقتي ورمزُ QR | `GET /v1/me/card` و`GET /v1/me/card/qr.svg` و`card.rotate_qr` على المخزنين (TR-4)؛ صفحتانِ على `/`: صفحةُ التطوير (`web/`، `TRUST_DEV_AUTH=1` وحدَه) وصفحةُ الحسابِ الأصيل (`web/account/`، `TRUST_AUTH_MODE=native`: دخولٌ وتسجيلٌ واستعادةٌ وبطاقتي وQR والجلسات، الرمزُ في الذاكرةِ وحدَها — F-T02) |
 | CI وبوّابةُ التوثيق | `Verify without a database`، `Verify against PostgreSQL`، `doc-gate`، `doc-gate-selftest` |
 
 ## مبادئُ الكود

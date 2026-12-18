@@ -22,6 +22,9 @@ COPY --from=build /app/dist ./dist
 COPY contracts ./contracts
 COPY scripts/db-migrate.mjs ./scripts/db-migrate.mjs
 COPY migrations ./migrations
+# Native account page (src/http/boot.ts serves web/account in TRUST_AUTH_MODE=native).
+COPY web/app.css ./web/app.css
+COPY web/account ./web/account
 USER node
 EXPOSE 8090
 CMD ["node", "dist/http/main.js"]

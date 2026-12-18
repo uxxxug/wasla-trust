@@ -136,6 +136,8 @@ export function bootFromEnv(
     ...(coreEvents ? { coreEvents } : {}),
     // التسجيلُ والصفحةُ التطويريّانِ لا يوجدانِ إلّا في وضعِ التطوير؛ في وضعِ Core يعودانِ مساراً مجهولاً.
     ...(dev ? { devEnrollment: store, web: { dir: env.TRUST_WEB_DIR ?? "web" } } : {}),
+    // صفحةُ الحسابِ الأصيل (F-T02): لا تُرسِلُ `x-identity-id` ولا تملكُ تسجيلاً تطويريّاً؛ تُصادِقُ بـ`Bearer` وحدَه.
+    ...(auth.mode === "native" ? { web: { dir: env.TRUST_WEB_DIR ?? "web", variant: "account" as const } } : {}),
   });
   if (pool) server.on("close", () => void pool.end());
   const storeText = pool ? "postgres store" : "memory store";
@@ -148,7 +150,7 @@ export function bootFromEnv(
   return {
     server,
     banner: auth.mode === "native"
-      ? `wasla-trust: native Trust accounts and sessions (fail-closed), ${storeText}${qrText}, no dev enrollment, no dev page.`
+      ? `wasla-trust: native Trust accounts and sessions (fail-closed), ${storeText}${qrText}, no dev enrollment, account page on /.`
       : dev
       ? `wasla-trust: DEV MODE — UNSAFE x-identity-id auth, dev enrollment on, ${storeText}${qrText}, dev page on /. Never expose this process to a network.`
       : `wasla-trust: core session auth (fail-closed), ${storeText}${qrText}, no dev enrollment, no dev page.`,

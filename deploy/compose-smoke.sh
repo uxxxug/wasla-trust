@@ -25,7 +25,19 @@ dc up -d --no-build --wait api || fail "stack did not become healthy"
 wait_health; echo "ok   API healthy on 127.0.0.1:$PORT"
 
 [ "$(dc ps -a --format '{{.Service}} {{.ExitCode}}' | awk '$1=="migrate"{print $2}')" = 0 ] || fail "migrate did not exit 0"
-echo "ok   migrations applied: $(psql_su 'select count(*) from trust_schema_migrations')"
+applied="$(psql_su 'select count(*) from trust_schema_migrations')"
+expected="$(ls "$HERE/../migrations"/*.sql | wc -l | tr -d ' ')"
+[ "$applied" = "$expected" ] || fail "migrations applied: $applied, files in migrations/: $expected"
+echo "ok   migrations applied: $applied of $expected"
+
+# Native mode serves the account page (web/account); a 404 here means the image
+# lacks web/. The dev page must not be in the image.
+page="$(curl -fsS "http://127.0.0.1:$PORT/")" || fail "account page GET / not served"
+case "$page" in *account.js*) ;; *) fail "GET / is not the account page" ;; esac
+curl -fsS -o /dev/null "http://127.0.0.1:$PORT/account.js" || fail "account.js not served"
+curl -fsS -o /dev/null "http://127.0.0.1:$PORT/app.css" || fail "app.css not served"
+if dc exec -T api test -e web/index.html; then fail "dev page web/index.html is in the image"; fi
+echo "ok   native account page served; dev page absent from the image"
 
 [ "$(psql_su "select count(*) from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname='public' and c.relkind in ('r','p') and pg_get_userbyid(c.relowner)<>'wasla_trust_owner'")" = 0 ] || fail "a table not owned by wasla_trust_owner"
 echo "ok   every table owned by wasla_trust_owner"
@@ -53,9 +65,14 @@ done
 echo "ok   runtime role refused: CREATE, TRUNCATE, writing the migration ledger"
 
 dc restart api >/dev/null; wait_health; echo "ok   API restart"
+# restart: unless-stopped would hide a crash, so "survived" means the API
+# container was not restarted while the database was.
+restarts() { docker inspect -f '{{.RestartCount}}' "$(dc ps -q api)"; }
+before="$(restarts)"
 dc restart postgres >/dev/null; sleep 3; wait_health
 curl -fsS "http://127.0.0.1:$PORT/health" >/dev/null || fail "API not healthy after database restart"
-echo "ok   database restart survived"
+[ "$(restarts)" = "$before" ] || fail "API process crashed on database restart (restart count $before -> $(restarts))"
+echo "ok   database restart survived without an API restart"
 
 set +e; dc --profile relay run --rm --no-deps relay >/dev/null 2>&1; rc=$?; set -e
 [ "$rc" = 2 ] || fail "relay without CORE URL/token: exit $rc, expected 2 (configuration refused)"
