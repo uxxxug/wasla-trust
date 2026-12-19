@@ -83,7 +83,8 @@ describe.skipIf(!DIR)("Core contract pin against the real Core checkout", () => 
     // Once the pin moves past #179 this returns to exact equality (Trust step 2).
     const core = list(reason![1]!);
     for (const r of RETAINED_REASONS) expect(core, `Core no longer has reason ${r}`).toContain(r);
-    expect(core.filter((r) => !(RETAINED_REASONS as readonly string[]).includes(r)).length, "Core added a reason Trust does not know").toBeLessThanOrEqual(1);
+    // The only tolerated extra is the named retired reason "legacy_id"; any other unknown Core reason fails.
+    expect(core.filter((r) => !(RETAINED_REASONS as readonly string[]).includes(r)), "Core reasons Trust does not know").toEqual(["legacy_id"]);
   });
 
   it("capabilities.trust_event_ingress is true exactly when the pinned Core admits wasla-trust and holds Trust's contract byte for byte", () => {
