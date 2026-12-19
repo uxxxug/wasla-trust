@@ -78,7 +78,12 @@ describe.skipIf(!DIR)("Core contract pin against the real Core checkout", () => 
     // `reason` بالنمطِ الكتليّ (`type:` ثمَّ `enum:` في سطرَين)، لا بالمضغوط.
     const reason = /\n\s+reason:\n\s+type: string\n\s+enum: \[([^\]]*)\]/.exec(erasure);
     expect(reason, "no enum for reason").not.toBeNull();
-    expect(list(reason![1]!)).toEqual([...RETAINED_REASONS]);
+    // Trust accepts a subset of Core's reasons: until Trust pins a Core that has merged waslah-app/core#179 (owner
+    // decision §6.2), Core's enum still carries the retired legacy-identity reason, which Trust refuses (fail closed).
+    // Once the pin moves past #179 this returns to exact equality (Trust step 2).
+    const core = list(reason![1]!);
+    for (const r of RETAINED_REASONS) expect(core, `Core no longer has reason ${r}`).toContain(r);
+    expect(core.filter((r) => !(RETAINED_REASONS as readonly string[]).includes(r)).length, "Core added a reason Trust does not know").toBeLessThanOrEqual(1);
   });
 
   it("capabilities.trust_event_ingress is true exactly when the pinned Core admits wasla-trust and holds Trust's contract byte for byte", () => {

@@ -151,6 +151,8 @@ withdrawn                                                            expired ◀
 - **Core يحتفظُ بالوجهةِ الخامِ** في `account_link.basis_external_id` (`src/verification/core-links.ts:316`). منذ هذا
   التغيير Trust طرفٌ في عقدِ Core `POST /v1/account-links/erase` (Core #153، ADR 0035): المحوُ الإداريُّ يفتحُ صفّاً
   في `trust_core_erasure` ثمّ يطلبُ من Core محوَ الأساس (`src/verification/core-erasure.ts`)، ويعيدُ الحالةَ كما هي.
+  سببُ الاحتجازِ يُقبَلُ من قائمةٍ مغلقة (روابطُ نشطةٌ في منتجٍ آخر)؛ سببٌ خارجَها — ومنه سببُ الهويّةِ القديمةِ المتقاعدُ (§6.2) — يجعلُ الاستجابةَ
+  مرفوضةً فتُسجَّلُ المحاولةُ `failed` وتُعادُ، لا تُحذَفُ بصمت.
   `retained`/`pending`/`failed` **ليست** محواً؛ `complete` وحدَه. الإعادةُ: `npm run ops:core-erasure-retry` (مجدوَلة).
   ضدَّ Core حقيقيّ عندَ `38d4275` (دمجُ #153، التثبيتُ في `contracts/core-pin.json`): `tests/core-live/core-erasure.test.ts`.
   **التزامن (2026-12-19):** المحاولةُ المباشرةُ في `request()` وعاملُ الإعادةِ قد يحملانِ الصفَّ نفسَه معاً (`open()`

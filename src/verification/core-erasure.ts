@@ -41,7 +41,14 @@ export const CORE_ERASE_REASON = "subject_erasure";
 export const CORE_ERASURE_STATES = ["pending", "retained", "failed", "complete"] as const;
 export type CoreErasureState = (typeof CORE_ERASURE_STATES)[number];
 
-export const RETAINED_REASONS = ["active_link:wasla-market", "active_link:wasla-move", "active_link:wasla-trust", "legacy_id"] as const;
+/**
+ * Reasons Trust accepts for a retained identity link. The legacy-identity reason is retired by owner decision
+ * §6.2 (2026-12-19, Core ADR 0037, waslah-app/core#179): a legacy key no longer keeps a channel from erasure, so
+ * Trust no longer accepts it. A retained entry with any other reason is refused (the parser returns null and the
+ * attempt is recorded as `failed`) — fail closed, never silently dropped. Migration 0013 keeps the old value in its
+ * CHECK so historical ledger rows stay valid; no new row can carry it because no parsed response can.
+ */
+export const RETAINED_REASONS = ["active_link:wasla-market", "active_link:wasla-move", "active_link:wasla-trust"] as const;
 export type RetainedReason = (typeof RETAINED_REASONS)[number];
 export const CHANNEL_TYPES = ["telegram", "phone", "email"] as const;
 export type ChannelType = (typeof CHANNEL_TYPES)[number];

@@ -169,6 +169,8 @@ Core وحدَه، لا عبرَ هذا العمود.
 - `trust_core_erasure` (صفٌّ لكلِّ حساب): `state` ∈ `pending|retained|failed|complete`، `attempts`، `requested_at`،
   `next_attempt_at`، `completed_at`، `last_error` (رمزٌ من قائمةٍ مغلقة)، `link_ended`، ثلاثةُ عدّادات، و`retained`
   (مصفوفةُ `{identity_link_id, channel_type, reason}` بقيمٍ مغلقة — `trust_core_erasure_retained_ok()` يرفضُ أيَّ مفتاحٍ آخر).
+  `reason` الذي يقبلُه المحلِّلُ اليومَ: `active_link:wasla-market|wasla-move|wasla-trust` فقط؛ سببُ الهويّةِ القديمةِ متقاعدٌ بقرارِ المالكِ §6.2
+  (core#179). قيدُ الهجرة `0013` يُبقي القيمةَ القديمةَ مقبولةً لصفوفِ التاريخِ فقط، ولا يكتبُها مسارٌ جديد.
 - قيود: `complete` ⇔ `completed_at`؛ `complete` ⇒ لا محتجَزَ ولا موعدَ ولا خطأ؛ `retained` ⇒ مصفوفةٌ غيرُ فارغة.
 - المشغّل `trust_core_erasure_guard`: `complete` نهائيّ، والحذفُ مرفوض، و`attempts` لا ينقص. `truncate` مرفوض.
 - `trust_core_erasure_event` إلحاقيّ (لا `update`/`delete`/`truncate`): الانتقالُ والمحاولةُ ورمزُ الخطأ وعددُ المحتجَز فقط.
