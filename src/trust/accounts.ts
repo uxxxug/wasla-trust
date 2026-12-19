@@ -33,8 +33,17 @@ export const ACCOUNT_STATUSES = ["active", "suspended"] as const;
 export type AccountStatus = (typeof ACCOUNT_STATUSES)[number];
 
 export const ACCOUNT_LIMITS = Object.freeze({
-  /** محاولاتُ دخولٍ فاشلةٌ مسموحةٌ في النافذة. */
+  /**
+   * محاولاتُ دخولٍ فاشلةٌ مسموحةٌ في النافذةِ للبريدِ **من عميلٍ واحد** (أو للبريدِ وحدَه حينَ لا يُعرَفُ العميل).
+   * كانَ هذا حدَّ البريدِ من كلِّ العملاء، فكانَ أيُّ أحدٍ يعرفُ بريداً يقفلُه على صاحبِه بخمسِ محاولات.
+   */
   maxFailedLogins: 5,
+  /**
+   * سقفُ البريدِ من **كلِّ** العملاءِ معاً في النافذةِ نفسِها: 10 إخفاقاتٍ لكلِّ بريدٍ في 15 دقيقة — قرارُ المالك
+   * (2026-12-18). يسري عُرِفَ العميلُ أم لا، وعلى تخمينِ كلمةِ المرورِ الحاليّةِ في `changePassword`.
+   * لا يُغيَّرُ دونَ قرارٍ جديدٍ من المالك.
+   */
+  maxFailedLoginsPerEmail: 10,
   loginWindowMs: 15 * 60 * 1000,
   /** طلباتُ استعادةٍ مسموحةٌ للبريدِ نفسِه في الساعة. */
   maxRecoveryRequests: 5,
@@ -575,7 +584,7 @@ export function createAccountService(options: AccountServiceOptions): AccountSer
         scope: "login",
         keyHash,
         since,
-        limit: ACCOUNT_LIMITS.maxFailedLogins,
+        limit: ACCOUNT_LIMITS.maxFailedLoginsPerEmail,
         countResult: "failed",
         at,
         blockedAudit: audit("login.blocked", null, null, "rate_limited"),
@@ -587,9 +596,34 @@ export function createAccountService(options: AccountServiceOptions): AccountSer
         return err("RATE_LIMITED");
       }
       const emailAttempt = admitted.value.attemptId;
+      // حدُّ البريدِ من هذا العميل: مفتاحٌ مستقلٌّ في النطاقِ نفسِه (`login`) فلا هجرة. فشلُ عميلٍ آخرَ
+      // لا يقفلُ صاحبَ البريد؛ يقفلُه سقفُ `maxFailedLoginsPerEmail` الموزَّعُ وحدَه.
+      // بلا عميلٍ معروفٍ تُعامَلُ كلُّ الطلباتِ عميلاً واحداً «مجهولاً»: يبقى حدُّ 5 كما كان، وسقفُ البريدِ 10 فوقَه.
+      let pairAttempt: number | null = null;
+      {
+        const pair = await store.admitAttempt({
+          scope: "login",
+          keyHash: hashToken(`login-pair:${email}\n${clientKey ?? "\u0000unknown-client"}`),
+          since,
+          limit: ACCOUNT_LIMITS.maxFailedLogins,
+          countResult: "failed",
+          at,
+          blockedAudit: audit("login.blocked", null, null, "client_email_rate_limited"),
+        });
+        if (!pair.ok) return err("ACCOUNT_STORE_UNAVAILABLE");
+        if (!pair.value.admitted) {
+          const clientSettled = await settleClient("blocked", null);
+          const emailSettled = (await store.settleAttempt({ attemptId: emailAttempt, result: "blocked", accountId: null, at, audit: null })).ok;
+          if (!clientSettled || !emailSettled) return err("ACCOUNT_STORE_UNAVAILABLE");
+          return err("RATE_LIMITED");
+        }
+        pairAttempt = pair.value.attemptId;
+      }
       const settleEmail = async (result: AttemptResult, accountId: string | null, auditEntry: AuditEntryInput): Promise<boolean> => {
         const settled = await store.settleAttempt({ attemptId: emailAttempt, result, accountId, at, audit: auditEntry });
-        return settled.ok;
+        if (!settled.ok) return false;
+        if (pairAttempt === null) return true;
+        return (await store.settleAttempt({ attemptId: pairAttempt, result, accountId, at, audit: null })).ok;
       };
 
       const found = await store.accountByEmail(email);
@@ -774,7 +808,7 @@ export function createAccountService(options: AccountServiceOptions): AccountSer
         scope: "login",
         keyHash,
         since,
-        limit: ACCOUNT_LIMITS.maxFailedLogins,
+        limit: ACCOUNT_LIMITS.maxFailedLoginsPerEmail,
         countResult: "failed",
         at,
         blockedAudit: audit("account.password_change_blocked", account.account_id, account.account_id, "rate_limited"),
