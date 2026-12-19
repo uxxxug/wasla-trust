@@ -36,6 +36,7 @@ import { bearerToken, type AccountErrorCode, type AccountService } from "../trus
 import type { VerificationService } from "../verification/service.js";
 import type { ContactService } from "../verification/contact.js";
 import type { CoreLinkService } from "../verification/core-links.js";
+import type { CoreErasureService } from "../verification/core-erasure.js";
 import { handleVerificationRoute } from "./verification-routes.js";
 import { handleAdminOpsRoute } from "./admin-ops-routes.js";
 import { DEFAULT_STALE_AFTER_MS, type OutboxOpsStore } from "../events/outbox-ops.js";
@@ -119,6 +120,8 @@ export interface TrustAppOptions {
   readonly contact?: ContactService;
   /** TR-10: ربطُ Core وعرضُ قضيّةِ المراجعة (`/v1/verification/core-link`). */
   readonly coreLinks?: CoreLinkService;
+  /** Trust's party in Core's account-link erasure (Core #153). */
+  readonly coreErasure?: CoreErasureService;
   /**
    * حالةُ صندوقِ الصادرِ لمدير (`GET /v1/admin/outbox/status`، EVENTS §3.3). يحتاجُ `accounts`؛ غيابُ
    * `accounts` يجعلُ المسارَ مجهولاً، وغيابُ هذا وحدَه ⇒ `503 OUTBOX_UNAVAILABLE`.
@@ -365,6 +368,7 @@ export function createTrustHandler(options: TrustAppOptions): Handler {
           verification: options.verification,
           ...(options.contact ? { contact: options.contact } : {}),
           ...(options.coreLinks ? { coreLinks: options.coreLinks } : {}),
+          ...(options.coreErasure ? { coreErasure: options.coreErasure } : {}),
           send,
           body,
           client: (r) => clientOf(r, trustProxy),
