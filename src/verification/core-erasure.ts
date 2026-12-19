@@ -217,10 +217,11 @@ export interface CoreErasureStore {
   /** Insert a `pending` row due now, or return the existing row unchanged (a repeated request). */
   open(accountId: string, at: string): Promise<Result<CoreErasureRecord, CoreErasureStoreFailure>>;
   /**
-   * Write the outcome of one attempt and append the transition. Refuses (returns the stored row)
-   * if the row is already `complete`, so a late or concurrent attempt never downgrades it.
+   * Write the outcome of one attempt that started from `base` and append the transition, merged
+   * with the stored row by `mergeAttempt` under the row lock: `complete` is never left, counts are
+   * added as this attempt's delta, and a stale failed attempt never overwrites a newer answer.
    */
-  record(next: CoreErasureRecord, from: CoreErasureState): Promise<Result<CoreErasureRecord, CoreErasureStoreFailure>>;
+  record(next: CoreErasureRecord, base: CoreErasureRecord): Promise<Result<CoreErasureRecord, CoreErasureStoreFailure>>;
   /** Claim up to `limit` rows due at `at` (not `complete`), pushing their next attempt by `leaseMs`. */
   claimDue(at: string, limit: number, leaseMs: number): Promise<Result<readonly CoreErasureRecord[], CoreErasureStoreFailure>>;
   /** Transition log for one account (no raw values exist to return). */
@@ -237,6 +238,44 @@ export interface CoreErasureEvent {
 }
 
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
+
+/**
+ * How one attempt's outcome `next`, computed from the row it read (`base`), lands on the row that
+ * is stored now (`cur`). Both stores apply it under their row lock (PostgreSQL: `for update`).
+ *
+ * The inline attempt in `request()` and the retry worker can hold the same row at once (`open()`
+ * makes it due immediately), and a lease can run out while Core is slow. So:
+ * - `complete` is terminal: `cur` is returned unchanged and nothing is appended.
+ * - Counts are added as this attempt's delta (`next - base`, floor 0), never overwritten, so a
+ *   slower zero-count answer cannot erase the evidence of a faster one.
+ * - `attempts` is added the same way, so two concurrent calls to Core count as two attempts.
+ * - If another attempt was recorded since `base` (attempts or updated_at moved), an outcome that
+ *   is not an answer from Core (pending/failed/disabled) keeps the stored state, retained links,
+ *   schedule and error; it is still appended to the event trail as `cur.state -> cur.state`.
+ * - The event's `from_state` is the stored state, not the possibly stale `base.state`.
+ * Returns `null` when nothing may be written.
+ */
+export function mergeAttempt(cur: CoreErasureRecord, base: CoreErasureRecord, next: CoreErasureRecord): { readonly row: CoreErasureRecord; readonly event: CoreErasureEvent } | null {
+  if (cur.state === "complete") return null;
+  const delta = (k: "erased_account_links" | "erased_review_cases" | "erased_identity_links") => cur[k] + Math.max(0, next[k] - base[k]);
+  const attempts = cur.attempts + Math.max(0, next.attempts - base.attempts);
+  const counts = {
+    link_ended: cur.link_ended || next.link_ended,
+    erased_account_links: delta("erased_account_links"),
+    erased_review_cases: delta("erased_review_cases"),
+    erased_identity_links: delta("erased_identity_links"),
+  };
+  const stale = cur.attempts !== base.attempts || cur.updated_at !== base.updated_at;
+  const answered = next.state === "complete" || next.state === "retained";
+  const row: CoreErasureRecord =
+    stale && !answered
+      ? { ...cur, ...counts, attempts, updated_at: next.updated_at > cur.updated_at ? next.updated_at : cur.updated_at }
+      : { ...next, ...counts, attempts };
+  return {
+    row,
+    event: { from_state: cur.state, to_state: row.state, attempt: attempts, error: next.last_error, retained: row.retained.length, at: next.updated_at },
+  };
+}
 
 export function createMemoryCoreErasureStore(): CoreErasureStore {
   const rows = new Map<string, CoreErasureRecord>();
@@ -255,13 +294,14 @@ export function createMemoryCoreErasureStore(): CoreErasureStore {
       append(accountId, { from_state: null, to_state: "pending", attempt: 0, error: null, retained: 0, at });
       return ok(clone(r));
     },
-    async record(next, from) {
+    async record(next, base) {
       const cur = rows.get(next.account_id);
       if (cur === undefined) return ok(clone(next));
-      if (cur.state === "complete") return ok(clone(cur));
-      rows.set(next.account_id, clone(next));
-      append(next.account_id, { from_state: from, to_state: next.state, attempt: next.attempts, error: next.last_error, retained: next.retained.length, at: next.updated_at });
-      return ok(clone(next));
+      const merged = mergeAttempt(cur, base, next);
+      if (merged === null) return ok(clone(cur));
+      rows.set(next.account_id, clone(merged.row));
+      append(next.account_id, merged.event);
+      return ok(clone(merged.row));
     },
     async claimDue(at, limit, leaseMs) {
       const due = [...rows.values()]
@@ -374,7 +414,7 @@ export function createCoreErasureService(options: {
     const at = now().toISOString();
     if (core === null) {
       // Not configured: stays pending and due, so the first run with a Core client sends it.
-      return store.record({ ...cur, state: "pending", updated_at: at, next_attempt_at: at, last_error: "CORE_ERASURE_DISABLED" }, cur.state);
+      return store.record({ ...cur, state: "pending", updated_at: at, next_attempt_at: at, last_error: "CORE_ERASURE_DISABLED" }, cur);
     }
     const attempts = cur.attempts + 1;
     const r = await core.erase(cur.account_id);
@@ -387,11 +427,11 @@ export function createCoreErasureService(options: {
         erased_identity_links: cur.erased_identity_links + v.erased_identity_links,
       };
       if (v.erasure_complete) {
-        return store.record({ ...cur, ...counts, state: "complete", attempts, updated_at: at, completed_at: at, next_attempt_at: null, last_error: null, retained: [] }, cur.state);
+        return store.record({ ...cur, ...counts, state: "complete", attempts, updated_at: at, completed_at: at, next_attempt_at: null, last_error: null, retained: [] }, cur);
       }
       return store.record(
         { ...cur, ...counts, state: "retained", attempts, updated_at: at, next_attempt_at: later(at, cadence.retainedRecheckMs), last_error: null, retained: v.retained },
-        cur.state,
+        cur,
       );
     }
     const e = r.error;
@@ -399,9 +439,9 @@ export function createCoreErasureService(options: {
       const wait = Math.max(backoff(attempts), (e.retryAfterSeconds ?? 0) * 1000);
       // A retained row stays retained (Core already answered); otherwise pending.
       const state: CoreErasureState = cur.state === "retained" ? "retained" : "pending";
-      return store.record({ ...cur, state, attempts, updated_at: at, next_attempt_at: later(at, wait), last_error: e.code }, cur.state);
+      return store.record({ ...cur, state, attempts, updated_at: at, next_attempt_at: later(at, wait), last_error: e.code }, cur);
     }
-    return store.record({ ...cur, state: "failed", attempts, updated_at: at, next_attempt_at: later(at, cadence.maxBackoffMs), last_error: e.code }, cur.state);
+    return store.record({ ...cur, state: "failed", attempts, updated_at: at, next_attempt_at: later(at, cadence.maxBackoffMs), last_error: e.code }, cur);
   }
 
   return {

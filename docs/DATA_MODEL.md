@@ -173,7 +173,10 @@ Core وحدَه، لا عبرَ هذا العمود.
 - المشغّل `trust_core_erasure_guard`: `complete` نهائيّ، والحذفُ مرفوض، و`attempts` لا ينقص. `truncate` مرفوض.
 - `trust_core_erasure_event` إلحاقيّ (لا `update`/`delete`/`truncate`): الانتقالُ والمحاولةُ ورمزُ الخطأ وعددُ المحتجَز فقط.
 - **لا عمودَ لوجهةٍ أو تجزئةٍ أو رمز** (`tests/pg/core-erasure.test.ts` يفحصُ أسماءَ الأعمدة).
-- الكتابة: `src/verification/core-erasure-pg.ts` (`for update`، و`claimDue` بعقدِ إيجارٍ و`skip locked`).
+- الكتابة: `src/verification/core-erasure-pg.ts` (`for update`، و`claimDue` بعقدِ إيجارٍ و`skip locked`). كلُّ `record`
+  يدمجُ المحاولةَ مع الصفِّ المقفولِ بـ`mergeAttempt` (`src/verification/core-erasure.ts`): العدّاداتُ و`attempts` تُضافُ
+  فرقاً عن الصفِّ الذي بدأت منه المحاولة، ومحاولةٌ فاشلةٌ قديمةٌ لا تُغيِّرُ الحالةَ ولا `retained` ولا الموعد، و`from_state`
+  في الحدثِ هو المخزَّنُ لا القديم. لا هجرة: الشكلُ والقيودُ كما هي.
 - لا تراجعَ آليّ: `drop table trust_core_erasure_event, trust_core_erasure` يُسقطُ الدفتر؛ المحوُ في Core لا يُستعاد.
 
 ## ٣. مخزنُ PostgreSQL
