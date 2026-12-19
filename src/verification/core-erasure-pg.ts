@@ -3,8 +3,9 @@
  * Status: implemented, tested on PostgreSQL (tests/pg/core-erasure.test.ts).
  * Belongs to: verification
  *
- * Each write is one transaction under a row lock (`for update`). `record` re-reads the row and
- * refuses to leave `complete`, so a late or concurrent attempt never downgrades a finished erasure.
+ * Each write is one transaction under a row lock (`for update`). `record` re-reads the row and merges
+ * the attempt with `mergeAttempt` (core-erasure.ts): `complete` is never left, counts are added as the
+ * attempt's delta, and a stale failed attempt never overwrites a newer answer from Core.
  * `claimDue` leases rows (moves next_attempt_at forward) under `for update skip locked`: the lease and
  * the row lock keep two workers off the same row; skip locked only stops one waiting on the other.
  */
@@ -12,7 +13,7 @@
 import { err, ok, type Result } from "../domain/result.js";
 import type { PgClient, PgPool } from "../trust/store/db.js";
 import type { CoreErasureEvent, CoreErasureRecord, CoreErasureStore, CoreErasureStoreFailure } from "./core-erasure.js";
-import { initialRecord } from "./core-erasure.js";
+import { initialRecord, mergeAttempt } from "./core-erasure.js";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const FAILED: CoreErasureStoreFailure = { code: "CORE_ERASURE_STORE_FAILED" };
@@ -98,14 +99,14 @@ export function createPgCoreErasureStore(pool: PgPool, options: { onError?: (e: 
         const { rows } = await c.query<Record<string, unknown>>(`select ${COLUMNS} from trust_core_erasure where account_id = $1::uuid`, [accountId]);
         return toRecord(rows[0]!);
       }),
-    record: (next, from) =>
+    record: (next, base) =>
       tx(async (c) => {
         const { rows } = await c.query<Record<string, unknown>>(`select ${COLUMNS} from trust_core_erasure where account_id = $1::uuid for update`, [next.account_id]);
         const cur = rows[0] ? toRecord(rows[0]) : null;
         if (cur === null) throw new Error("core erasure row missing");
-        if (cur.state === "complete") return cur;
-        // Attempts only move forward: a slower concurrent attempt keeps the higher count.
-        const attempts = Math.max(cur.attempts, next.attempts);
+        const merged = mergeAttempt(cur, base, next);
+        if (merged === null) return cur;
+        const r = merged.row;
         const updated = await c.query<Record<string, unknown>>(
           `update trust_core_erasure
               set state = $2, attempts = $3, updated_at = $4::timestamptz, next_attempt_at = $5::timestamptz,
@@ -114,29 +115,21 @@ export function createPgCoreErasureStore(pool: PgPool, options: { onError?: (e: 
             where account_id = $1::uuid
             returning ${COLUMNS}`,
           [
-            next.account_id,
-            next.state,
-            attempts,
-            next.updated_at,
-            next.next_attempt_at,
-            next.completed_at,
-            next.last_error,
-            next.link_ended,
-            next.erased_account_links,
-            next.erased_review_cases,
-            next.erased_identity_links,
-            JSON.stringify(next.retained),
+            r.account_id,
+            r.state,
+            r.attempts,
+            r.updated_at,
+            r.next_attempt_at,
+            r.completed_at,
+            r.last_error,
+            r.link_ended,
+            r.erased_account_links,
+            r.erased_review_cases,
+            r.erased_identity_links,
+            JSON.stringify(r.retained),
           ],
         );
-        await appendEvent(c, {
-          account_id: next.account_id,
-          from_state: from,
-          to_state: next.state,
-          attempt: attempts,
-          error: next.last_error,
-          retained: next.retained.length,
-          at: next.updated_at,
-        });
+        await appendEvent(c, { account_id: r.account_id, ...merged.event });
         return toRecord(updated.rows[0]!);
       }),
     claimDue: (at, limit, leaseMs) =>

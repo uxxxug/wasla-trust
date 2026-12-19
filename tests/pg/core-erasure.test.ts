@@ -123,8 +123,45 @@ describe.skipIf(!RUN)("core erasure ledger [postgres]", () => {
     await createCoreErasureService({ store, core: core((acc) => ({ ok: true, value: answer(acc) })) }).request(id);
     const cur = await store.get(id);
     if (!cur.ok || cur.value === null) throw new Error("missing");
-    const late = await store.record({ ...cur.value, state: "pending", completed_at: null, next_attempt_at: new Date().toISOString(), last_error: "CORE_UNAVAILABLE" }, "pending");
+    const late = await store.record({ ...cur.value, state: "pending", completed_at: null, next_attempt_at: new Date().toISOString(), last_error: "CORE_UNAVAILABLE" }, { ...cur.value, state: "pending", completed_at: null });
     expect(late.ok && late.value.state).toBe("complete");
+  });
+
+  it("a stale attempt (inline request racing the retry worker) cannot downgrade retained or lose counts", async () => {
+    const id = uuid();
+    const store = createPgCoreErasureStore(pool);
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    let inFlight!: () => void;
+    const started = new Promise<void>((r) => (inFlight = r));
+    let n = 0;
+    const c: CoreErasureClient = {
+      async erase(acc) {
+        if (acc !== id) return { ok: true, value: answer(acc) };
+        n += 1;
+        if (n === 1) {
+          inFlight();
+          await gate;
+          return { ok: false, error: { code: "CORE_UNAVAILABLE" } };
+        }
+        return { ok: true, value: answer(acc, true) };
+      },
+    };
+    const svc = createCoreErasureService({ store, core: c, cadence: { baseBackoffMs: 1000, maxBackoffMs: 8000, retainedRecheckMs: 60_000 } });
+    const inline = svc.request(id);
+    await started;
+    const pass = await svc.retryDue(500);
+    expect(pass.ok).toBe(true);
+    release();
+    await inline;
+    const v = await svc.status(id);
+    expect(v.ok && v.value).toMatchObject({ state: "retained", attempts: 2, erased: { account_links: 1 }, retained: [{ identity_link_id: LINK }] });
+    const ev = await store.events(id);
+    expect(ev.ok && ev.value.map((e) => `${e.from_state}->${e.to_state}:${e.error ?? "-"}`)).toEqual([
+      "null->pending:-",
+      "pending->retained:-",
+      "retained->retained:CORE_UNAVAILABLE",
+    ]);
   });
 
   it("two workers claiming at once never get the same row (lease + row lock; skip locked only avoids waiting)", async () => {
