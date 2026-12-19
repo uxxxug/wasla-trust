@@ -116,7 +116,8 @@ accountConformance("native accounts hardening", (backend) => {
   it("counts wrong current passwords toward the login limit", async () => {
     const world = await backend.world();
     const grant = await register(world, "guess@example.com");
-    for (let i = 0; i < ACCOUNT_LIMITS.maxFailedLogins; i += 1) {
+    // تغييرُ كلمةِ المرورِ يُحتسَبُ في سقفِ البريد (10 في 15 دقيقة، قرارُ المالك).
+    for (let i = 0; i < ACCOUNT_LIMITS.maxFailedLoginsPerEmail; i += 1) {
       expect((await world.service.changePassword(grant.token, { current_password: `guess-${i}-xxxx`, new_password: "a-new-long-password" })).ok).toBe(false);
     }
     expect(await world.service.changePassword(grant.token, { current_password: PASSWORD, new_password: "a-new-long-password" })).toEqual({
