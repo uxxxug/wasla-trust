@@ -10,6 +10,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { ACCOUNT_LINK_REQUIRED, ACCOUNT_LINK_RESULT_REQUIRED, REVIEW_CASE_REQUIRED, CORE_REVIEW_STATUSES, CORE_CONFLICT_KINDS } from "../../src/verification/core-links.js";
+import { ACCOUNT_BASIS_ERASURE_REQUIRED, CHANNEL_TYPES, CORE_ERASE_PATH, RETAINED_REASONS } from "../../src/verification/core-erasure.js";
 
 const DIR = process.env.CORE_LIVE_DIR;
 const REQUIRED = process.env.TRUST_REQUIRE_CORE_LIVE === "1";
@@ -37,6 +38,13 @@ function enumOf(block: string, field: string): string[] {
   return list(m[1]!);
 }
 
+/** `required:` كقائمةٍ كتليّةٍ (`- x`) على مستوى المخطّطِ نفسِه (ستُّ مسافات)، كما في `AccountBasisErasure`. */
+function topRequiredList(block: string): string[] {
+  const m = /\n      required:\n((?:        - [^\n]+\n)+)/.exec(block);
+  if (!m) throw new Error("no block-style required list");
+  return m[1]!.split("\n").map((l) => l.replace(/^\s*- /, "").trim()).filter(Boolean);
+}
+
 describe.skipIf(!DIR)("Core contract pin against the real Core checkout", () => {
   it("the checkout is the pinned commit", () => {
     expect(execFileSync("git", ["-C", DIR!, "rev-parse", "HEAD"], { encoding: "utf8" }).trim()).toBe(pin.core_sha);
@@ -58,6 +66,19 @@ describe.skipIf(!DIR)("Core contract pin against the real Core checkout", () => 
     expect(enumOf(review, "status")).toEqual([...CORE_REVIEW_STATUSES]);
     expect(enumOf(review, "conflict_kind")).toEqual([...CORE_CONFLICT_KINDS]);
     expect(enumOf(review, "system")).toContain("wasla-trust");
+  });
+
+  it("the erase parser requires exactly AccountBasisErasure's fields and knows its enums (Core #153)", () => {
+    const yaml = readFileSync(join(DIR!, "contracts/openapi/core-v1.yaml"), "utf8");
+    expect(yaml).toContain(`\n  ${CORE_ERASE_PATH}:\n`);
+    const erasure = schemaBlock(yaml, "AccountBasisErasure");
+    expect(topRequiredList(erasure)).toEqual([...ACCOUNT_BASIS_ERASURE_REQUIRED]);
+    expect(enumOf(erasure, "system")).toContain("wasla-trust");
+    expect(enumOf(erasure, "channel_type")).toEqual([...CHANNEL_TYPES]);
+    // `reason` بالنمطِ الكتليّ (`type:` ثمَّ `enum:` في سطرَين)، لا بالمضغوط.
+    const reason = /\n\s+reason:\n\s+type: string\n\s+enum: \[([^\]]*)\]/.exec(erasure);
+    expect(reason, "no enum for reason").not.toBeNull();
+    expect(list(reason![1]!)).toEqual([...RETAINED_REASONS]);
   });
 
   it("capabilities.trust_event_ingress is true exactly when the pinned Core admits wasla-trust and holds Trust's contract byte for byte", () => {

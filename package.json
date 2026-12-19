@@ -17,6 +17,7 @@
     "ops:outbox-relay-worker": "node dist/ops/outbox-relay.js --loop",
     "ops:outbox-status": "node dist/ops/outbox-status.js",
     "ops:outbox-requeue": "node dist/ops/outbox-requeue.js",
+    "ops:core-erasure-retry": "node dist/ops/core-erasure-retry.js",
     "test": "vitest run",
     "test:watch": "vitest",
     "test:browser": "playwright test"
