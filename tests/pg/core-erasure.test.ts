@@ -26,7 +26,7 @@ function answer(accountId: string, retained = false) {
       erased_review_cases: 0,
       erasure_complete: !retained,
       erased_identity_links: [],
-      retained_identity_links: retained ? [{ identity_link_id: LINK, channel_type: "phone", reason: "legacy_id" }] : [],
+      retained_identity_links: retained ? [{ identity_link_id: LINK, channel_type: "phone", reason: "active_link:wasla-market" }] : [],
     },
     accountId,
   )!;
@@ -71,7 +71,7 @@ describe.skipIf(!RUN)("core erasure ledger [postgres]", () => {
     const c = core((acc, n) => ({ ok: true, value: answer(acc, n === 1) }));
     const svc = createCoreErasureService({ store, core: c, now: () => new Date(t), cadence: { baseBackoffMs: 1000, maxBackoffMs: 8000, retainedRecheckMs: 60_000 } });
     const first = await svc.request(id);
-    expect(first.ok && first.value).toMatchObject({ state: "retained", complete: false, retained: [{ identity_link_id: LINK, channel_type: "phone", reason: "legacy_id" }] });
+    expect(first.ok && first.value).toMatchObject({ state: "retained", complete: false, retained: [{ identity_link_id: LINK, channel_type: "phone", reason: "active_link:wasla-market" }] });
     t += 60_000;
     const pass = await svc.retryDue(500);
     expect(pass.ok && pass.value.complete).toBeGreaterThanOrEqual(1);
@@ -96,10 +96,10 @@ describe.skipIf(!RUN)("core erasure ledger [postgres]", () => {
     expect(
       await q(`update trust_core_erasure set state = 'retained', retained = $2::jsonb where account_id = $1`, [
         other,
-        JSON.stringify([{ identity_link_id: LINK, channel_type: "phone", reason: "legacy_id", external_id: "+966500004321" }]),
+        JSON.stringify([{ identity_link_id: LINK, channel_type: "phone", reason: "active_link:wasla-market", external_id: "+966500004321" }]),
       ]),
     ).toBe("23514");
-    expect(await q(`update trust_core_erasure set retained = '[{"identity_link_id":"+966500004321","channel_type":"phone","reason":"legacy_id"}]' where account_id = $1`, [other])).toBe("23514");
+    expect(await q(`update trust_core_erasure set retained = '[{"identity_link_id":"+966500004321","channel_type":"phone","reason":"active_link:wasla-market"}]' where account_id = $1`, [other])).toBe("23514");
     // complete without completed_at, or complete with something retained.
     expect(await q(`update trust_core_erasure set state = 'complete', next_attempt_at = null where account_id = $1`, [other])).toBe("23514");
     expect(await q(`update trust_core_erasure set state = 'retained' where account_id = $1`, [other])).toBe("23514");

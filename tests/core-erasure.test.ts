@@ -84,12 +84,17 @@ describe("AccountBasisErasure parser (Core #153 contract)", () => {
     expect(parseAccountBasisErasure(body({ erasure_complete: false }), ACC)).toBeNull();
     expect(parseAccountBasisErasure({ ...retainedBody(), erasure_complete: true }, ACC)).toBeNull();
   });
+  it("refuses a retained entry whose reason Trust does not accept (fail closed, owner decision §6.2)", () => {
+    for (const reason of ["retired_reason", "", "ACTIVE_LINK:wasla-market"]) {
+      expect(parseAccountBasisErasure(body({ erasure_complete: false, retained_identity_links: [{ identity_link_id: LINK, channel_type: "phone", reason }] }), ACC)).toBeNull();
+    }
+  });
   it("never copies a raw value even if Core puts one in a retained entry", () => {
     const parsed = parseAccountBasisErasure(
-      body({ erasure_complete: false, retained_identity_links: [{ identity_link_id: LINK, channel_type: "phone", reason: "legacy_id", external_id: PHONE }] }),
+      body({ erasure_complete: false, retained_identity_links: [{ identity_link_id: LINK, channel_type: "phone", reason: "active_link:wasla-market", external_id: PHONE }] }),
       ACC,
     );
-    expect(parsed?.retained).toEqual([{ identity_link_id: LINK, channel_type: "phone", reason: "legacy_id" }]);
+    expect(parsed?.retained).toEqual([{ identity_link_id: LINK, channel_type: "phone", reason: "active_link:wasla-market" }]);
   });
 });
 
@@ -292,7 +297,7 @@ describe("Core erasure service (ledger state machine)", () => {
 
   it("the ledger and its events never hold a raw value", async () => {
     const store = createMemoryCoreErasureStore();
-    const f = fakeFetch([{ status: 200, body: { ...retainedBody(), basis_external_id: PHONE, retained_identity_links: [{ identity_link_id: LINK, channel_type: "phone", reason: "legacy_id", external_id: PHONE }] } }]);
+    const f = fakeFetch([{ status: 200, body: { ...retainedBody(), basis_external_id: PHONE, retained_identity_links: [{ identity_link_id: LINK, channel_type: "phone", reason: "active_link:wasla-market", external_id: PHONE }] } }]);
     const s = createCoreErasureService({ store, core: createCoreErasureClient({ baseUrl: "https://core.example", serviceToken: "t", fetch: f.impl }) });
     const view = await s.request(ACC);
     const row = await store.get(ACC);
