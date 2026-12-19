@@ -1,0 +1,106 @@
+# WASLA Trust — its own host or its own stack, its own database (no other
+# system's). Status: local hosting package, exercised by deploy/compose-smoke.sh.
+# Not a production deployment and does not claim one.
+#
+#   cp deploy/trust.env.example deploy/trust.env   # fill in on the host, never commit
+#   docker compose -f deploy/compose.yaml --env-file deploy/trust.env up -d --build
+#
+# Roles (docs/adr/0002-runtime-role-separation.md): only `migrate` connects as
+# wasla_trust_owner; the API and the relay connect as wasla_trust_app (DML only,
+# NOBYPASSRLS, NOINHERIT). The image's bootstrap superuser is used by no Trust
+# process.
+name: wasla-trust
+
+x-trust: &trust
+  build:
+    context: ..
+  image: ${TRUST_IMAGE:-wasla-trust:local}
+  restart: unless-stopped
+  read_only: true
+  tmpfs: ["/tmp"]
+  security_opt: ["no-new-privileges:true"]
+  cap_drop: ["ALL"]
+  environment: &trust-env
+    NODE_ENV: production
+    # Passwords are hex (openssl rand -hex 32) so they need no URL encoding.
+    DATABASE_URL: postgresql://wasla_trust_app:${TRUST_DB_APP_PASSWORD:?set TRUST_DB_APP_PASSWORD}@postgres:5432/${TRUST_DB_NAME:-wasla_trust}
+  depends_on:
+    migrate:
+      condition: service_completed_successfully
+
+services:
+  postgres:
+    image: postgres:17@sha256:97fb53376be3e4fb1a8a61421daa69dcc3bf2fa39bda3259f5245f9a455af1a9
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${TRUST_DB_USER:-wasla_trust}
+      POSTGRES_PASSWORD: ${TRUST_DB_PASSWORD:?set TRUST_DB_PASSWORD}
+      POSTGRES_DB: ${TRUST_DB_NAME:-wasla_trust}
+      # Read by initdb/20-trust-role-passwords.sh on an empty data directory only.
+      TRUST_DB_OWNER_PASSWORD: ${TRUST_DB_OWNER_PASSWORD:?set TRUST_DB_OWNER_PASSWORD}
+      TRUST_DB_APP_PASSWORD: ${TRUST_DB_APP_PASSWORD:?set TRUST_DB_APP_PASSWORD}
+    volumes:
+      - trust-pgdata:/var/lib/postgresql/data
+      # Runs once, on an empty data directory. An existing host applies the role
+      # script by hand (deploy/postgres/README.md).
+      - ./postgres/trust-roles.sql:/docker-entrypoint-initdb.d/10-trust-roles.sql:ro
+      - ./postgres/initdb/20-trust-role-passwords.sh:/docker-entrypoint-initdb.d/20-trust-role-passwords.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${TRUST_DB_USER:-wasla_trust} -d ${TRUST_DB_NAME:-wasla_trust}"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+    # No published port: only containers on this network reach the database.
+
+  migrate:
+    <<: *trust
+    restart: "no"
+    command: ["node", "scripts/db-migrate.mjs", "up"]
+    environment:
+      <<: *trust-env
+      DATABASE_URL: postgresql://wasla_trust_owner:${TRUST_DB_OWNER_PASSWORD:?set TRUST_DB_OWNER_PASSWORD}@postgres:5432/${TRUST_DB_NAME:-wasla_trust}
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  api:
+    <<: *trust
+    command: ["node", "dist/http/main.js"]
+    environment:
+      <<: *trust-env
+      HOST: 0.0.0.0
+      PORT: "8090"
+      PGAPPNAME: wasla-trust-http
+      # Owner decision: Trust keeps its own sessions; no shared CORE session.
+      TRUST_AUTH_MODE: native
+      CORE_EVENT_SIGNING_SECRET: ${CORE_EVENT_SIGNING_SECRET:?set CORE_EVENT_SIGNING_SECRET}
+      WASLA_QR_SECRET: ${WASLA_QR_SECRET:?set WASLA_QR_SECRET}
+      # Set only behind a reverse proxy you control (docs/SECURITY.md).
+      TRUST_TRUSTED_PROXY: ${TRUST_TRUSTED_PROXY:-}
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8090/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+    # Host loopback only. TLS and the public name are the host's reverse proxy
+    # (an owner input: DNS, certificate), not part of this file.
+    ports:
+      - "127.0.0.1:${TRUST_LOOPBACK_PORT:-8090}:8090"
+
+  relay:
+    <<: *trust
+    command: ["node", "dist/ops/outbox-relay.js", "--loop"]
+    # Off unless the operator turns it on: it needs CORE's events URL and a
+    # service token, both owner inputs. Empty values are refused by the relay
+    # itself (exit 2, no restart loop), not silently accepted.
+    profiles: ["relay"]
+    environment:
+      <<: *trust-env
+      PGAPPNAME: wasla-trust-relay
+      TRUST_OUTBOX_RELAY: "on"
+      TRUST_CORE_EVENTS_URL: ${TRUST_CORE_EVENTS_URL:-}
+      TRUST_CORE_SERVICE_TOKEN: ${TRUST_CORE_SERVICE_TOKEN:-}
+      TRUST_OUTBOX_RELAY_INTERVAL_MS: ${TRUST_OUTBOX_RELAY_INTERVAL_MS:-5000}
+
+volumes:
+  trust-pgdata:

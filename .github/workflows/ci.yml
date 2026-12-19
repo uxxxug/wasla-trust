@@ -204,3 +204,56 @@ jobs:
           name: issue-36-network
           path: test-results/
           if-no-files-found: error
+
+  database-node26:
+    # The image (Dockerfile) runs on Node 26; the two required Verify jobs run on Node 20 (engines
+    # >=20). This job runs the same PostgreSQL suite on the Node major the image ships (review on #107).
+    name: Verify against PostgreSQL (Node 26, image runtime)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: "postgres:17@sha256:97fb53376be3e4fb1a8a61421daa69dcc3bf2fa39bda3259f5245f9a455af1a9"
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: trust
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/trust
+      TRUST_REQUIRE_DATABASE: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "26"
+      - name: Install
+        run: npm ci --no-audit --no-fund
+      - name: Apply migrations
+        run: node scripts/db-migrate.mjs up
+      - name: Tests (including PostgreSQL)
+        run: npm test
+
+  compose-smoke:
+    # deploy/compose.yaml exactly as shipped (no TRUST_SMOKE_OVERRIDE): image build, roles, migrate
+    # as owner, API as the runtime role, health, restarts and the runtime role's limits. Throwaway
+    # secrets generated inside the script; nothing is pushed or deployed.
+    name: Compose smoke (deploy/compose.yaml)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Compose smoke
+        run: |
+          unset TRUST_SMOKE_OVERRIDE
+          bash deploy/compose-smoke.sh
