@@ -136,6 +136,8 @@ node tools/schema-drift/drift.mjs --root …      # فحصُ التباعُد؛ 
 والمنفذانِ بـ`CORE_LIVE_PORT` و`TRUST_RECEIVER_PORT`. CI يبقى على الافتراضيّ. مثال:
 `CORE_LIVE_DB_PREFIX=me_cl CORE_LIVE_PORT=18190 TRUST_RECEIVER_PORT=18543 CORE_DIR=… PG_ADMIN_URL=… bash scripts/ci/core-live/up.sh`.
 
+**تأكيداتُ «لا يتسرّب»:** تُطبَّعُ المعرّفاتُ العشوائيّةُ أوّلاً (UUID و`provider_ref`)، ثمَّ يبقى الكاشفُ كاملاً: القيمةُ الحسّاسةُ (`4321`) ممنوعةٌ في أيِّ مكانٍ، مقتبسةً أو مقنّعةً (`****4321`) أو مدمجة، ويُمنَعُ اسمُ الحقلِ ونوعُ الوثيقةِ أيضاً. لا يُخفَّفُ الكاشفُ لتمريرِ اختبارٍ متذبذب. `not.toContain("4321")` فشلَ على main `128647ba` (الشوط 49749170901) لأنَّ UUID احتوى «4321»؛ العلاجُ التطبيع (`tests/conformance/verification-authorization.test.ts`، `forLeakCheck`)، ومعه اختبارٌ ثابتُ القيمِ للكاشفِ نفسِه واختبارُ ثباتٍ على 100000 معرّفٍ عشوائيّ.
+
 **نظافةُ المستودع:** `tests/repo-hygiene.test.ts` يُفشِلُ إيداعَ `node_modules` (مجلّداً أو رابطاً)، و`test-results/`،
 و`playwright-report/`، و`.core-live/`، و`dist/`، وأيَّ رابطٍ رمزيٍّ إلى مسارٍ مطلقٍ أو خارجَ المستودع (`docs/evidence/README.md`).
 

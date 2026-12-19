@@ -3,7 +3,8 @@
  *   وأنَّ كلَّ قراءةٍ للدليلِ مسجَّلةٌ قبلَ إعادتِه. كلُّ رفضٍ هنا يجبُ ألّا يكتبَ شيئاً.
  * الحالة: منفَّذ.
  */
-import { expect, it } from "vitest";
+import { randomUUID, randomBytes } from "node:crypto";
+import { describe, expect, it } from "vitest";
 import { verificationConformance, type VerificationWorld } from "./verification-backends.js";
 import type { Principal } from "../../src/verification/service.js";
 
@@ -25,6 +26,18 @@ async function caseInReview(w: VerificationWorld): Promise<{ subject: Principal;
 
 async function logLength(w: VerificationWorld, id: string): Promise<number> {
   return value(await w.store.decisionLog(id)).length;
+}
+
+/**
+ * المعرّفاتُ العشوائيّةُ في الطابور، تُطبَّعُ قبلَ تأكيداتِ «لا يتسرّب» حتّى لا تُطابِقَ أرقامُها
+ * قيمةَ الدليل: UUID (القضيّةُ والحسابات)، و`provider_ref` (`tkyc_` + 24 خانةً من sha256
+ * مرجعِ القضيّة، `src/verification/kyc.ts:59`). لا شيءَ غيرُهما يتغيّرُ بينَ تشغيلٍ وآخر.
+ */
+const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
+const PROVIDER_REF = /tkyc_[0-9a-f]{24}/g;
+
+function forLeakCheck(json: string): string {
+  return json.replace(UUID, "<uuid>").replace(PROVIDER_REF, "<provider_ref>");
 }
 
 verificationConformance("verification authorization", (backend) => {
@@ -128,9 +141,35 @@ verificationConformance("verification authorization", (backend) => {
       [admin.account_id, "admin_audit"],
       [subject.account_id, "subject_self"],
     ]);
-    // الطابورُ لا يحملُ الدليل.
-    const queue = value(await w.service.queue(admin, {}));
-    expect(JSON.stringify(queue)).not.toContain("4321");
+    // الطابورُ لا يحملُ الدليل. تُستبدَلُ المعرّفاتُ العشوائيّةُ أوّلاً ثمَّ يبقى التأكيدُ
+    // الأصليُّ كاملاً: لا تظهرُ «4321» في أيِّ مكانٍ، مقتبسةً أو مقنّعةً («****4321»)
+    // أو مدمجة. فشلَ التأكيدُ على main `128647ba` (الشوط 49749170901) لأنَّ UUID
+    // عشوائيّاً احتوى «4321»؛ العلاجُ تطبيعُ المعرّفات، لا تخفيفُ الكاشف.
+    const queue = forLeakCheck(JSON.stringify(value(await w.service.queue(admin, {}))));
+    expect(queue).not.toContain("4321");
+    expect(queue).not.toContain("document_last4");
+    expect(queue).not.toContain(EVIDENCE.document_type);
+  });
+
+  // In-suite mutation: the same pipeline over the real queue output of this backend, with a
+  // masked/embedded copy of the evidence injected into a real row, must trip the check.
+  // If forLeakCheck ever erased the value itself (or the assertion were narrowed back to a
+  // quoted "4321"), these cases would pass silently; here they must be seen.
+  it("the queue leak check trips on a real queue row carrying the evidence in any form", async () => {
+    const w = await backend.world();
+    const { id, reviewer } = await caseInReview(w);
+    value(await w.service.assign(reviewer, id, {}));
+    const admin = await w.account("admin");
+    const rows = value(await w.service.queue(admin, {}));
+    expect(rows.length).toBeGreaterThan(0);
+    const last4 = EVIDENCE.document_last4;
+    for (const leak of [`****${last4}`, `doc ${last4} JO`, last4, `x${last4}`]) {
+      const mutated = rows.map((r, i) => (i === 0 ? { ...r, note: leak } : r));
+      const seen = forLeakCheck(JSON.stringify(mutated));
+      expect(seen, `leak form ${JSON.stringify(leak)} must stay visible`).toContain(last4);
+    }
+    // And the clean, normalized output of the same rows does not.
+    expect(forLeakCheck(JSON.stringify(rows))).not.toContain(last4);
   });
 
   it("validates queue filters and caps the page", async () => {
@@ -154,5 +193,40 @@ verificationConformance("verification authorization", (backend) => {
     expect(report.backlog.waiting).toBeGreaterThanOrEqual(1);
     expect(report.counts.some((r) => r.kind === "identity" && r.status === "pending_review")).toBe(true);
     expect(value(await w.service.verifyDecisionChain(admin)).ok).toBe(true);
+  });
+});
+
+// الكاشفُ نفسُه، بقيمٍ ثابتة: التطبيعُ يُزيلُ المعرّفاتِ العشوائيّةَ فقط ولا يُخفي الدليلَ بأيِّ صيغة.
+describe("the queue leak check", () => {
+  const leaks = [
+    ["full", '{"document_last4":"4321"}'],
+    ["quoted value", '{"note":"4321"}'],
+    ["masked", '{"note":"****4321"}'],
+    ["embedded", '{"note":"doc 4321 JO"}'],
+    ["next to an id", `{"case_id":"${randomUUID()}","note":"x4321"}`],
+  ] as const;
+  for (const [name, json] of leaks) {
+    it(`still sees a ${name} leak after normalizing ids`, () => {
+      expect(forLeakCheck(json)).toContain("4321");
+    });
+  }
+
+  it("finds nothing in a clean queue row", () => {
+    const clean = `{"case_id":"${randomUUID()}","provider_ref":"tkyc_${randomBytes(12).toString("hex")}","has_evidence":true}`;
+    expect(forLeakCheck(clean)).not.toContain("4321");
+  });
+
+  it("is stable: 100000 random ids never trip it once normalized", () => {
+    let raw = 0;
+    let tripped = 0;
+    for (let i = 0; i < 100_000; i += 1) {
+      const row = `{"case_id":"${randomUUID()}","provider_ref":"tkyc_${randomBytes(12).toString("hex")}"}`;
+      if (row.includes("4321")) raw += 1;
+      if (forLeakCheck(row).includes("4321")) tripped += 1;
+    }
+    expect(tripped).toBe(0);
+    // The premise: without normalizing, random ids contain «4321» about 80 times in
+    // 100000 rows (52 positions × 1/65536 each), so zero would mean the ids changed shape.
+    expect(raw).toBeGreaterThan(0);
   });
 });
