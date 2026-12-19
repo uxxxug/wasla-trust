@@ -168,7 +168,7 @@
 | `GET /v1/admin/verification/decisions/verify` | مدير | — | `200 {ok, entries, broken_at}` |
 | `GET /v1/admin/verification/access-log` | مدير | `?case_id=&subject=` | `200 {entries:[{actor_account_id, purpose, fields, at, …}]}` |
 | `POST /v1/admin/verification/retention/run` | مدير | — | `200 {expired, information_expired, evidence_purged}` |
-| `POST /v1/admin/verification/subjects/:account_id/erase` | مدير (ليس نفسَه) | `{reason_code: subject_request\|account_closed\|legal_obligation}` | `200 {cases}`. ومعَ خدمةِ قنواتِ الاتّصال: `200 {cases, contact_channels, contact_codes}` (F-13). تعذُّرُ مخزنِ القنواتِ ⇒ `503 CONTACT_STORE_UNAVAILABLE`، والإعادةُ آمنة |
+| `POST /v1/admin/verification/subjects/:account_id/erase` | مدير (ليس نفسَه) | `{reason_code: subject_request\|account_closed\|legal_obligation}` | `200 {cases}`. ومعَ خدمةِ قنواتِ الاتّصال: `200 {cases, contact_channels, contact_codes, core_erasure}` (F-13). `core_erasure` = `{state: pending\|retained\|failed\|complete, complete, attempts, last_error, next_attempt_at, completed_at, link_ended, erased:{account_links, review_cases, identity_links}, retained:[{identity_link_id, channel_type, reason}], owner: "wasla-core"}` أو `null` بلا خدمة؛ **`complete: true` وحدَه محوٌ مكتمل في Core**. تعذُّرُ مخزنِ القنواتِ ⇒ `503 CONTACT_STORE_UNAVAILABLE`، وتعذُّرُ دفترِ محوِ Core ⇒ `503 CORE_ERASURE_STORE_FAILED`؛ والإعادةُ آمنة |
 
 - **أسبابُ الرفض:** `document_unreadable`، `document_expired`، `details_mismatch`، `provider_failed`، `suspected_fraud`،
   `incomplete`، `other`. **أسبابُ الموافقة:** `evidence_sufficient`، `provider_clear_confirmed` (لنتيجةِ `clear` فقط).

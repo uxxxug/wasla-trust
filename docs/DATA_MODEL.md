@@ -163,6 +163,19 @@ Core وحدَه، لا عبرَ هذا العمود.
 - الأقفالُ الاستشاريّةُ بترتيبٍ ثابت: الحسابُ كلُّه ← (الحساب، القناة) ← الوجهة ← المصدر، ثمّ استعلامُ عدٍّ واحدٌ بـ`filter`.
 - لا تراجعَ آليّ.
 
+### ١.١١ `0013_core_erasure_ledger.sql` (Trust طرفاً في محوِ Core، 2026-12-16)
+
+- رقمُه 0013 بعدَ `0011`/`0012` (Trust #92، مدموج)؛ `db-migrate` يطبّقُ المعلَّقَ بترتيبِ الاسم.
+- `trust_core_erasure` (صفٌّ لكلِّ حساب): `state` ∈ `pending|retained|failed|complete`، `attempts`، `requested_at`،
+  `next_attempt_at`، `completed_at`، `last_error` (رمزٌ من قائمةٍ مغلقة)، `link_ended`، ثلاثةُ عدّادات، و`retained`
+  (مصفوفةُ `{identity_link_id, channel_type, reason}` بقيمٍ مغلقة — `trust_core_erasure_retained_ok()` يرفضُ أيَّ مفتاحٍ آخر).
+- قيود: `complete` ⇔ `completed_at`؛ `complete` ⇒ لا محتجَزَ ولا موعدَ ولا خطأ؛ `retained` ⇒ مصفوفةٌ غيرُ فارغة.
+- المشغّل `trust_core_erasure_guard`: `complete` نهائيّ، والحذفُ مرفوض، و`attempts` لا ينقص. `truncate` مرفوض.
+- `trust_core_erasure_event` إلحاقيّ (لا `update`/`delete`/`truncate`): الانتقالُ والمحاولةُ ورمزُ الخطأ وعددُ المحتجَز فقط.
+- **لا عمودَ لوجهةٍ أو تجزئةٍ أو رمز** (`tests/pg/core-erasure.test.ts` يفحصُ أسماءَ الأعمدة).
+- الكتابة: `src/verification/core-erasure-pg.ts` (`for update`، و`claimDue` بعقدِ إيجارٍ و`skip locked`).
+- لا تراجعَ آليّ: `drop table trust_core_erasure_event, trust_core_erasure` يُسقطُ الدفتر؛ المحوُ في Core لا يُستعاد.
+
 ## ٣. مخزنُ PostgreSQL
 
 `src/trust/store/pg.ts` (`createPgTrustStore(pool)`) **عاملٌ منذ TR-3** ويحلُّ محلَّ المحوِّلِ الموروثِ الذي كان ينادي

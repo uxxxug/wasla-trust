@@ -11,6 +11,7 @@ import { bearerToken, type AccountErrorCode, type AccountService } from "../trus
 import type { Principal, VerificationErrorCode, VerificationService } from "../verification/service.js";
 import type { ContactErrorCode, ContactFailure, ContactService } from "../verification/contact.js";
 import type { CoreLinkErrorCode, CoreLinkService } from "../verification/core-links.js";
+import type { CoreErasureService, CoreErasureView } from "../verification/core-erasure.js";
 
 export function verificationStatusOf(code: VerificationErrorCode): number {
   switch (code) {
@@ -87,6 +88,11 @@ export interface VerificationRouteDeps {
   readonly contact?: ContactService;
   /** TR-10: ربطُ Core وعرضُ قضيّةِ المراجعةِ للقراءة. غيابُه ⇒ `503 CORE_LINKS_DISABLED`. */
   readonly coreLinks?: CoreLinkService;
+  /**
+   * Trust's party in Core's account-link erasure (Core #153, `POST /v1/account-links/erase`).
+   * Absent ⇒ the erase response carries `core_erasure: null` (not requested; NOT complete).
+   */
+  readonly coreErasure?: CoreErasureService;
   readonly send: (response: ServerResponse, status: number, body: unknown) => void;
   readonly body: (request: IncomingMessage) => Promise<unknown | null>;
   /** مصدرُ الطلبِ لحدِّ المصدرِ في إصدارِ OTP (F-16) — `clientOf` في `app.ts`، أو `null` بلا إشارة. */
@@ -234,8 +240,30 @@ export async function handleVerificationRoute(
     }
     // F-13: المحوُ يشملُ قنواتِ الاتّصالِ ورموزَها. إخفاقُه ⇒ 503 ويُعادُ الطلبُ بأمان (المحوُ متكرّر).
     const contact = await deps.contact.erase(erase[1]!);
-    if (!contact.ok) send(response, contactStatusOf(contact.error.code), contact.error);
-    else send(response, 200, { cases: erased.value.cases, contact_channels: contact.value.channels, contact_codes: contact.value.codes });
+    if (!contact.ok) {
+      send(response, contactStatusOf(contact.error.code), contact.error);
+      return true;
+    }
+    // Trust's local erasure is done; now Core's copy of the basis (account_link.basis_external_id).
+    // The ledger row is written before Core is called, so a crash here is retried by
+    // `npm run ops:core-erasure-retry`. Only `core_erasure.state === "complete"` means Core is done;
+    // `pending`/`retained`/`failed` are reported as they are. A ledger failure ⇒ 503, and the whole
+    // request can be repeated safely (every step is idempotent).
+    let coreErasure: CoreErasureView | null = null;
+    if (deps.coreErasure !== undefined) {
+      const core = await deps.coreErasure.request(erase[1]!.toLowerCase());
+      if (!core.ok) {
+        send(response, 503, { code: core.error.code });
+        return true;
+      }
+      coreErasure = core.value;
+    }
+    send(response, 200, {
+      cases: erased.value.cases,
+      contact_channels: contact.value.channels,
+      contact_codes: contact.value.codes,
+      core_erasure: coreErasure,
+    });
     return true;
   }
   send(response, 404, { code: "not_found" });
