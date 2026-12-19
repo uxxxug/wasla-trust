@@ -227,8 +227,60 @@ describe("Core erasure service (ledger state machine)", () => {
     const s = createCoreErasureService({ store, core: scripted([okOf(body())]) });
     await s.request(ACC);
     const cur = await store.get(ACC);
-    const late = await store.record({ ...cur.ok && cur.value!, state: "pending", completed_at: null, next_attempt_at: new Date().toISOString() } as never, "complete");
+    const late = await store.record({ ...cur.ok && cur.value!, state: "pending", completed_at: null, next_attempt_at: new Date().toISOString() } as never, (cur.ok && cur.value!) as never);
     expect(late.ok && late.value.state).toBe("complete");
+  });
+
+  it("a stale attempt (inline request racing the retry worker) cannot downgrade retained or lose counts", async () => {
+    // The inline attempt in request() and a retry worker can hold the same due row at once: open()
+    // makes it due now. The slower answer must not overwrite the newer recorded one.
+    const store = createMemoryCoreErasureStore();
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    let inFlight!: () => void;
+    const started = new Promise<void>((r) => (inFlight = r));
+    let n = 0;
+    const core: CoreErasureClient = {
+      async erase() {
+        n += 1;
+        if (n === 1) {
+          inFlight();
+          await gate;
+          return errOf("CORE_UNAVAILABLE");
+        }
+        return okOf(retainedBody());
+      },
+    };
+    const s = createCoreErasureService({ store, core, cadence: { baseBackoffMs: 1000, maxBackoffMs: 8000, retainedRecheckMs: 60_000 } });
+    const inline = s.request(ACC);
+    await started;
+    const pass = await s.retryDue();
+    expect(pass.ok && pass.value.retained).toBe(1);
+    release();
+    const late = await inline;
+    expect(late.ok && late.value).toMatchObject({ state: "retained", attempts: 2, erased: { account_links: 1 }, retained: [{ identity_link_id: LINK }] });
+    const v = await s.status(ACC);
+    expect(v.ok && v.value).toMatchObject({ state: "retained", attempts: 2, erased: { account_links: 1 }, retained: [{ identity_link_id: LINK }] });
+    const ev = await store.events(ACC);
+    // Every attempt is in the trail, and from_state is the stored state, not the stale one.
+    expect(ev.ok && ev.value.map((e) => `${e.from_state}->${e.to_state}:${e.error ?? "-"}`)).toEqual([
+      "null->pending:-",
+      "pending->retained:-",
+      "retained->retained:CORE_UNAVAILABLE",
+    ]);
+  });
+
+  it("a stale successful answer adds its own counts instead of overwriting newer ones", async () => {
+    const store = createMemoryCoreErasureStore();
+    const s = createCoreErasureService({ store, core: scripted([okOf(retainedBody())]) });
+    await s.request(ACC);
+    const base = await store.get(ACC);
+    if (!base.ok || base.value === null) throw new Error("missing");
+    // A newer attempt records 1 erased account link; then a stale one (same base) records 0 more.
+    const newer = await store.record({ ...base.value, attempts: base.value.attempts + 1, erased_account_links: base.value.erased_account_links + 1, updated_at: "2030-01-01T00:00:00.000Z" }, base.value);
+    expect(newer.ok && newer.value.erased_account_links).toBe(base.value.erased_account_links + 1);
+    const stale = await store.record({ ...base.value, attempts: base.value.attempts + 1, updated_at: "2030-01-01T00:00:01.000Z" }, base.value);
+    expect(stale.ok && stale.value).toMatchObject({ state: "retained", erased_account_links: base.value.erased_account_links + 1 });
   });
 
   it("refuses a non-UUID account id before touching the ledger or Core", async () => {
